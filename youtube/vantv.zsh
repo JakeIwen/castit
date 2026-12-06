@@ -226,7 +226,7 @@ browser_tab_url() {
 }
 
 front_tab_url() {
-  local url browser tab status
+  local url browser tab rc
   for browser in 'Brave Browser' 'Google Chrome' Safari; do
     tab=active
     [[ $browser == Safari ]] && tab=current
@@ -235,8 +235,8 @@ front_tab_url() {
         print -r -- "$url"; return 0
       fi
     else
-      status=$?
-      (( status == 2 )) && return 1
+      rc=$?
+      (( rc == 2 )) && return 1
     fi
   done
   url=$(pbpaste)
