@@ -22,7 +22,7 @@ if [[ -z ${VAN_TV:-} ]]; then
 fi
 
 usage() {
-  print -u2 'usage: vantv [youtube-url]   cast a link (default: front Chrome/Safari YouTube tab, then clipboard)'
+  print -u2 'usage: vantv [youtube-url]   cast a link (default: front Brave/Chrome/Safari YouTube tab, then clipboard)'
   print -u2 '       vantv pause|resume|stop|status'
   print -u2 '       vantv quality [auto|1080|720|480|360]   show or set saved maximum resolution'
   print -u2 '       vantv subs [on|off|<lang>]   show or set saved subtitles (default language: en)'
@@ -212,6 +212,10 @@ video_id() {
 
 front_tab_url() {
   local url
+  if pgrep -xq 'Brave Browser'; then
+    url=$(osascript -e 'tell application "Brave Browser" to get URL of active tab of front window' 2>/dev/null || true)
+    is_youtube "$url" && { print -r -- "$url"; return }
+  fi
   if pgrep -xq 'Google Chrome'; then
     url=$(osascript -e 'tell application "Google Chrome" to get URL of active tab of front window' 2>/dev/null || true)
     is_youtube "$url" && { print -r -- "$url"; return }
@@ -222,7 +226,7 @@ front_tab_url() {
   fi
   url=$(pbpaste)
   is_youtube "$url" && { print -r -- "$url"; return }
-  print -u2 'No YouTube link given, in the front Chrome/Safari tab, or on the clipboard.'
+  print -u2 'No YouTube link given, in the front Brave/Chrome/Safari tab, or on the clipboard.'
   print -u2 'In Firefox, use the Van TV extension button instead.'
   exit 1
 }

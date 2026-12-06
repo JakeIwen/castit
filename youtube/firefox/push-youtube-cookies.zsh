@@ -6,7 +6,7 @@ umask 077
 here=${0:A:h}
 local_config=${CASTIT_LOCAL_CONFIG:-"$here/../local.json"}
 profile=''
-browser_source=firefox
+browser_source=brave
 browser_option=0
 output=''
 remove=0
@@ -16,7 +16,7 @@ output_temp=''
 
 fail() { print -u2 -- "$1"; exit 1; }
 usage() {
-  print 'Usage: push-youtube-cookies.zsh [--browser firefox|brave] [--profile <profile>] [--output <file>] | --remove'
+  print 'Usage: push-youtube-cookies.zsh [--browser brave|firefox] (default: brave) [--profile <profile>] [--output <file>] | --remove'
 }
 while (( $# )); do
   case $1 in

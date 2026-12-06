@@ -35,7 +35,7 @@ async function fixture(t) {
     encoding: 'utf8', env: { ...process.env, HOME: home, TMPDIR: temp,
       CASTIT_LOCAL_CONFIG: config, ...env },
   });
-  const run = (...args) => runWithEnv({}, ...args);
+  const run = (...args) => runWithEnv({}, '--browser', 'firefox', ...args);
   const database = join(profile, 'cookies.sqlite');
   return { root, home, temp, profile, output, run, runWithEnv, database, config };
 }
@@ -217,7 +217,7 @@ sys.modules['yt_dlp.extractor.youtube'] = types.SimpleNamespace(YoutubeIE=Youtub
 sys.argv = sys.argv[3:]
 runpy.run_path(sys.argv[0], run_name='__main__')
 `, { mode: 0o700 });
-  const run = (...args) => f.runWithEnv({ CASTIT_YTDLP_PYTHON: python }, '--browser', 'brave', ...args);
+  const run = (...args) => f.runWithEnv({ CASTIT_YTDLP_PYTHON: python }, ...args);
   return { ...f, run, makeProfile };
 }
 

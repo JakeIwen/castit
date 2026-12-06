@@ -362,8 +362,8 @@ older pending attempt, without interrupting the active one.
 On the Mac, sign in to YouTube in Firefox or Brave, then run from this directory:
 
 ```sh
-zsh ../firefox/push-youtube-cookies.zsh                      # Firefox (default)
-zsh ../firefox/push-youtube-cookies.zsh --browser brave      # Brave
+zsh ../firefox/push-youtube-cookies.zsh                      # Brave (default)
+zsh ../firefox/push-youtube-cookies.zsh --browser firefox    # Firefox
 zsh ../firefox/push-youtube-cookies.zsh --remove            # disable history
 ```
 

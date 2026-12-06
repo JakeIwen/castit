@@ -93,8 +93,8 @@ storage permission is needed.
 
 ## Optional watch history
 
-`zsh push-youtube-cookies.zsh` still uses Firefox. To use a signed-in Brave
-profile, run `zsh push-youtube-cookies.zsh --browser brave`, optionally adding
+`zsh push-youtube-cookies.zsh` uses a signed-in Brave profile by default.
+For Firefox, pass `--browser firefox`. For Brave, optionally add
 `--profile 'Profile 1'` (the profile folder name or path from `brave://version`).
 Without `--profile`, the exporter proceeds only if exactly one Brave profile
 has a cookie database. It snapshots that database privately, excludes partitioned

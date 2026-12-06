@@ -9,7 +9,7 @@ HTTP API on port 8795 lets other senders cast and control playback directly.
 | [`receiver/`](receiver/README.md) | The Pi service: pairing, mpv playback, SponsorBlock skips, volume, speed, A/V offset, queue, status page |
 | [`firefox/`](firefox/README.md) | Brave and Firefox extension: YouTube cast button, context menus, toolbar remote |
 | [`ios-shortcut/`](ios-shortcut/README.md) | iPhone share-sheet Shortcuts, Van TV Cast and Van TV Queue: share a link from the YouTube app, Safari or anywhere |
-| `vantv.zsh` | Mac CLI: cast a link or the front Chrome/Safari tab, control playback |
+| `vantv.zsh` | Mac CLI: cast a link or the front Brave/Chrome/Safari tab, control playback |
 
 ## Configure
 
@@ -29,15 +29,16 @@ Firefox extension ID and optional Chromium public key.
 From `youtube/` or `youtube/receiver/`:
 
 ```sh
-npm run depf
+npm run depb
 npm run depr
 ```
 
-`depf` builds the Firefox extension and opens its install prompt in Firefox
-Developer Edition. Accept the Firefox confirmation, then reload YouTube tabs.
-The confirmation has no supported CLI. For Brave, run
-`zsh firefox/build.zsh --chromium` from `youtube/`, then follow the
+`depb` builds the Brave extension; click Reload for Van TV at
+`brave://extensions`. For the first installation, follow the
 [Brave installation instructions](firefox/README.md#install-in-brave-chromium-mv3).
+Alternatively, `npm run depf` builds the Firefox extension and opens its install
+prompt in Firefox Developer Edition. Accept the confirmation, then reload YouTube
+tabs. The confirmation has no supported CLI.
 Optional watch history accepts cookies from either browser; see the
 [watch-history setup](receiver/README.md#watch-history-optional).
 
@@ -51,7 +52,7 @@ so it has no separate compilation step.
 ## `vantv`
 
 ```sh
-vantv [youtube-url]          # cast a link; default: front Chrome/Safari tab, then clipboard
+vantv [youtube-url]          # cast a link; default: front Brave/Chrome/Safari tab, then clipboard
 vantv pause|resume|stop|status
 vantv delay [+ms|-ms|ms]     # show, nudge or set the A/V offset (+ plays sound later)
 vantv vol [+n|-n|n|mute|unmute]  # show, nudge or set the volume (0-100)

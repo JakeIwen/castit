@@ -95,7 +95,7 @@ keep IP addresses, extension IDs, cookies and other private details out.
   playback tests. `deploy.sh` (Mac) stages a release and `controller.sh`
   (Pi) installs it.
 - `youtube/firefox/`: `push-youtube-cookies.zsh` runs on the Mac to install
-  receiver watch-history cookies from Firefox (default) or Brave (via yt-dlp in
+  receiver watch-history cookies from Firefox or Brave (default, via yt-dlp in
   `brave-cookie-snapshot.py`). `build/generate-config.mjs` exports `readLocalConfig`
   and `senderConfig`, the shared sender reader/validator for the extension and
   iOS Shortcut; its CLI generates the manifest (from `manifest.template.json`) and root

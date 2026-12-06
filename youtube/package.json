@@ -3,6 +3,7 @@
   "private": true,
   "scripts": {
     "test": "zsh ../run_tests.sh",
+    "depb": "zsh firefox/build.zsh --chromium && echo 'Click Reload for Van TV at brave://extensions'",
     "depf": "zsh firefox/build.zsh && open -a 'Firefox Developer Edition' firefox/dist/van-tv.xpi",
     "depr": "bash receiver/deploy.sh install"
   }
