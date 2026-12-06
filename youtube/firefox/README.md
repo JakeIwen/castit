@@ -96,7 +96,9 @@ storage permission is needed.
 `zsh push-youtube-cookies.zsh` still uses Firefox. To use a signed-in Brave
 profile, run `zsh push-youtube-cookies.zsh --browser brave`, optionally adding
 `--profile 'Profile 1'` (the profile folder name or path from `brave://version`).
-Without `--profile`, yt-dlp chooses a Brave cookie database. The exporter uses
+Without `--profile`, the exporter proceeds only if exactly one Brave profile
+has a cookie database. It snapshots that database privately, excludes partitioned
+and expired rows, and checks yt-dlp's offline YouTube sign-in criteria. It uses
 Homebrew yt-dlp's Python environment or `python3` with yt-dlp installed; set
 `CASTIT_YTDLP_PYTHON` to override the interpreter. macOS may ask for access to
 **Brave Safe Storage**; verify the prompt and grant access only if you want to

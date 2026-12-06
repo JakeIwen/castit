@@ -359,24 +359,29 @@ at low priority with a two-minute timeout, never awaiting it on the playback
 path. Only one attempt runs at once; the newest qualified video replaces any
 older pending attempt, without interrupting the active one.
 
-On the Mac, sign in to YouTube in Firefox, then run from this directory:
+On the Mac, sign in to YouTube in Firefox or Brave, then run from this directory:
 
 ```sh
-zsh ../firefox/push-youtube-cookies.zsh
-zsh ../firefox/push-youtube-cookies.zsh --remove
+zsh ../firefox/push-youtube-cookies.zsh                      # Firefox (default)
+zsh ../firefox/push-youtube-cookies.zsh --browser brave      # Brave
+zsh ../firefox/push-youtube-cookies.zsh --remove            # disable history
 ```
 
-The first command exports Google/YouTube cookies from the selected Firefox
-profile's default container and atomically installs a mode-600
+The exporter installs only Google/YouTube cookies in a mode-600
 `youtube-cookies.txt` in the receiver's private state directory, using
-`../local.json`'s SSH target. The second deletes it to disable history. No
-restart is needed. `--profile <dir>` selects another profile; `--output <file>`
-exports locally instead of contacting the receiver. Without `--profile`, the script
-uses `senders.ffProfile` in `youtube/local.json` (or `CASTIT_LOCAL_CONFIG`). Set
-it to the Root Directory shown in Developer Edition’s `about:profiles`. When
-that setting is absent or null, it discovers profiles from `profiles.ini`.
-Keep that file outside this
-public repository; never commit or share account cookies.
+`../local.json`'s SSH target. `--remove` deletes it; no restart is needed.
+Use `--output <file>` to export locally instead of contacting the receiver.
+Keep exported files outside this public repository; never commit or share them.
+
+- **Firefox:** `--profile <dir>` selects the profile's default container.
+  Otherwise the script uses `senders.ffProfile` in `youtube/local.json` (or
+  `CASTIT_LOCAL_CONFIG`). Set it to the Root Directory shown in Developer
+  Edition’s `about:profiles`. When absent or null, the script uses `profiles.ini`.
+- **Brave:** `--profile <name-or-dir>` selects the profile folder shown in
+  `brave://version`. It is required if multiple profiles have cookie databases.
+  The exporter uses yt-dlp on the Mac and may need Keychain access to Brave Safe
+  Storage. It excludes expired and partitioned cookies and refuses to install
+  a snapshot that fails yt-dlp's offline YouTube authentication check.
 
 Without the file, history is off. Non-regular files, symlinks, another owner's
 file or any mode other than 600 are rejected. Status includes only
@@ -389,8 +394,7 @@ output are included in that record or history logs.
 YouTube rotates cookies, so this can stop working. If status says `signed-out`,
 further attempts wait until you re-run the exporter. yt-dlp recommends exporting
 from a private window and then closing it to keep the session valid longer;
-Firefox private-window cookies are memory-only, so this SQLite exporter cannot
-capture those sessions. It exports the on-disk, non-private session only.
+this exporter reads on-disk profiles only, not private-window sessions.
 
 **Account risk:** yt-dlp warns that automated access with account cookies can
 get an account flagged. One attempt per video play is light use, not a safety

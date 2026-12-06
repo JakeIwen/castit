@@ -7,7 +7,7 @@ HTTP API on port 8795 lets other senders cast and control playback directly.
 | Path | Role |
 |---|---|
 | [`receiver/`](receiver/README.md) | The Pi service: pairing, mpv playback, SponsorBlock skips, volume, speed, A/V offset, queue, status page |
-| [`firefox/`](firefox/README.md) | Firefox extension: cast button on YouTube, cast and queue menus, toolbar remote |
+| [`firefox/`](firefox/README.md) | Brave and Firefox extension: YouTube cast button, context menus, toolbar remote |
 | [`ios-shortcut/`](ios-shortcut/README.md) | iPhone share-sheet Shortcuts, Van TV Cast and Van TV Queue: share a link from the YouTube app, Safari or anywhere |
 | `vantv.zsh` | Mac CLI: cast a link or the front Chrome/Safari tab, control playback |
 
@@ -20,7 +20,8 @@ cp local.example.json local.json
 `receiver` holds the Pi's SSH target, trusted hostnames, LAN and optional Tailscale
 addresses, audio device and optional integrations (a command run before each cast session, a
 local video player to stop first); see the receiver README. `senders` holds the
-receiver URLs the extension, CLI and iOS Shortcut use, primary first, and the extension ID.
+receiver URLs the extension, CLI and iOS Shortcut use, primary first, plus the
+Firefox extension ID and optional Chromium public key.
 `local.json` is ignored by Git; the deploy script copies it to the Pi.
 
 ## Build and deploy
@@ -34,7 +35,11 @@ npm run depr
 
 `depf` builds the Firefox extension and opens its install prompt in Firefox
 Developer Edition. Accept the Firefox confirmation, then reload YouTube tabs.
-The confirmation has no supported CLI.
+The confirmation has no supported CLI. For Brave, run
+`zsh firefox/build.zsh --chromium` from `youtube/`, then follow the
+[Brave installation instructions](firefox/README.md#install-in-brave-chromium-mv3).
+Optional watch history accepts cookies from either browser; see the
+[watch-history setup](receiver/README.md#watch-history-optional).
 
 `depr` deploys the receiver through `receiver/deploy.sh install` using
 `local.json`: it stages a release on the Pi, installs dependencies there,

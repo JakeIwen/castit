@@ -156,48 +156,138 @@ test('cookie exporter rejects invalid configured profile paths and malformed JSO
   assert.match(result.stderr, /Invalid JSON/);
 });
 
+const braveSchema = `CREATE TABLE cookies (host_key TEXT, name TEXT, value TEXT,
+  expires_utc INTEGER, path TEXT, top_frame_site_key TEXT);`;
+const chromeExpiry = seconds => 11644473600000000n + BigInt(seconds) * 1000000n;
+const braveCookie = (domain, name, value, { expiration = 0, path = '/', partition = '' } = {}) =>
+  `INSERT INTO cookies VALUES (${[domain, name, value].map(quote).join(',')},
+    ${expiration},${quote(path)},${quote(partition)});`;
+const login = braveCookie('.youtube.com', 'LOGIN_INFO', 'fixture-youtube');
+const sessionCookie = braveCookie('.youtube.com', 'SAPISID', 'fixture-session');
 
-test('Brave export passes the profile to yt-dlp, writes only scoped cookies, and fails closed', async t => {
+async function braveFixture(t) {
   const f = await fixture(t);
+  const root = join(f.home, 'Library/Application Support/BraveSoftware/Brave-Browser');
+  const makeProfile = async (name, rows, location = 'Network') => {
+    const dir = join(root, name, location);
+    await mkdir(dir, { recursive: true });
+    const db = join(dir, 'Cookies');
+    sql(db, braveSchema + rows);
+    return db;
+  };
   const python = join(f.root, 'fixture-python');
   await writeFile(python, `#!/usr/bin/python3
-import runpy, sys, types
+import os, runpy, sqlite3, stat, sys, types
+from pathlib import Path
 from http.cookiejar import Cookie, MozillaCookieJar
+from http.cookies import SimpleCookie
+from urllib.request import Request
 
 class YoutubeDL:
     def __init__(self, options, auto_init):
         assert not auto_init and 'cookiefile' not in options
         source, profile = options['cookiesfrombrowser']
-        assert source == 'brave' and profile in ('Profile 1', 'Signed out')
+        profile = Path(profile)
+        assert source == 'brave' and profile.parent == Path(os.environ['TMPDIR'])
+        assert stat.S_IMODE(profile.stat().st_mode) == 0o700
         self.cookiejar = MozillaCookieJar()
-        for domain, name, value, expiry in (
-            ('.youtube.com', 'LOGIN_INFO', 'fixture-youtube', 9999999999),
-            ('.google.com', 'SID', 'fixture-session' if profile == 'Profile 1' else '', 9999999999),
-            ('.example.com', 'SID', 'fixture-unrelated', 9999999999),
-            ('.google.com.evil.example', 'SID', 'fixture-lookalike', 9999999999),
-            ('.youtube.com', 'OLD', 'fixture-expired', 1),
-        ):
+        db = sqlite3.connect(profile / 'Cookies')
+        for domain, name, value, expires, path, partition in db.execute('SELECT * FROM cookies'):
+            if name == 'FIXTURE_NO_KEY':
+                options['logger'].warning('cannot decrypt v10 cookies: no key found')
+                continue
             self.cookiejar.set_cookie(Cookie(0, name, value, None, False, domain, True,
-                                             True, '/', True, True, expiry, False, None, None, {}))
+                                             True, path, True, True, expires or None, False, None, None, {}))
+        db.close()
     def __enter__(self): return self
     def __exit__(self, *args): print('fixture-session')
 
+class YoutubeIE:
+    def __init__(self, ydl): self.ydl = ydl
+    @property
+    def is_authenticated(self):
+        request = Request('https://www.youtube.com')
+        self.ydl.cookiejar.add_cookie_header(request)
+        cookies = SimpleCookie(request.get_header('Cookie', ''))
+        return 'LOGIN_INFO' in cookies and any(cookies[name].value for name in
+            ('SAPISID', '__Secure-3PAPISID', '__Secure-1PAPISID') if name in cookies)
+
 sys.modules['yt_dlp'] = types.SimpleNamespace(YoutubeDL=YoutubeDL)
+sys.modules['yt_dlp.extractor.youtube'] = types.SimpleNamespace(YoutubeIE=YoutubeIE)
 sys.argv = sys.argv[3:]
 runpy.run_path(sys.argv[0], run_name='__main__')
 `, { mode: 0o700 });
-  const run = profile => f.runWithEnv({ CASTIT_YTDLP_PYTHON: python }, '--browser', 'brave', '--profile', profile);
-  const result = run('Profile 1');
+  const run = (...args) => f.runWithEnv({ CASTIT_YTDLP_PYTHON: python }, '--browser', 'brave', ...args);
+  return { ...f, run, makeProfile };
+}
+
+test('Brave exports scoped cookies with Unix expiry and excludes partitioned and expired rows', async t => {
+  const f = await braveFixture(t);
+  const future = Math.floor(Date.now() / 1000) + 86400;
+  const expired = future - 2 * 86400;
+  const db = await f.makeProfile('Default', login + sessionCookie
+    + braveCookie('.google.com', 'PREF', 'fixture-persistent', { expiration: chromeExpiry(future) })
+    + braveCookie('.youtube.com', 'OLD', 'fixture-expired', { expiration: chromeExpiry(expired) })
+    + braveCookie('.youtube.com', 'SAPISID', 'fixture-partition', { partition: 'https://example.invalid' })
+    + braveCookie('.google.com.evil.example', 'SAPISID', 'fixture-lookalike')
+    + braveCookie('.example.com', 'SID', 'fixture-unrelated'));
+  const result = f.run();
   assert.equal(result.status, 0, result.stderr);
   const exported = await readFile(f.output, 'utf8');
   assert.match(exported, /fixture-youtube/);
   assert.match(exported, /fixture-session/);
-  assert.doesNotMatch(exported, /fixture-unrelated|fixture-lookalike|fixture-expired/);
+  assert.match(exported, new RegExp(`\t${future}\tPREF\tfixture-persistent`, 'u'));
+  assert.doesNotMatch(exported, /fixture-partition|fixture-expired|fixture-lookalike|fixture-unrelated/);
   assert.doesNotMatch(result.stdout + result.stderr, /fixture-session/);
   assert.equal((await stat(f.output)).mode & 0o777, 0o600);
-  const failed = run('Signed out');
-  assert.notEqual(failed.status, 0);
-  assert.match(failed.stderr, /No signed-in session cookies/);
-  assert.equal(await readFile(f.output, 'utf8'), exported);
+  const original = spawnSync('/usr/bin/sqlite3', ['-readonly', db, 'SELECT count(*) FROM cookies;'], { encoding: 'utf8' });
+  assert.equal(original.stdout.trim(), '7');
+  assert.deepEqual(await readdir(f.temp), []);
+});
+
+test('Brave refuses ambiguous profiles and never replaces output with an unauthenticated snapshot', async t => {
+  const f = await braveFixture(t);
+  await f.makeProfile('Default', login + sessionCookie);
+  await f.makeProfile('Profile 1', login + braveCookie('.google.com', 'SID', 'fixture-google-session'), '');
+  await writeFile(f.output, 'preserve existing destination', { mode: 0o600 });
+  assert.match(f.run().stderr, /Multiple Brave profiles.*--profile/);
+  const signedOut = f.run('--profile', 'Profile 1');
+  assert.notEqual(signedOut.status, 0);
+  assert.match(signedOut.stderr, /No signed-in session cookies/);
+  await f.makeProfile('Partitioned', login + braveCookie('.youtube.com', 'SAPISID', 'fixture-partition',
+    { partition: 'https://example.invalid' }));
+  assert.match(f.run('--profile', 'Partitioned').stderr, /No signed-in session cookies/);
+  await f.makeProfile('Expired', login + braveCookie('.youtube.com', 'SAPISID', 'fixture-expired',
+    { expiration: chromeExpiry(100) }));
+  assert.match(f.run('--profile', 'Expired').stderr, /No signed-in session cookies/);
+  await f.makeProfile('Keychain denied', login + braveCookie('.youtube.com', 'FIXTURE_NO_KEY', 'fixture-secret'));
+  const denied = f.run('--profile', 'Keychain denied');
+  assert.notEqual(denied.status, 0);
+  assert.match(denied.stderr, /Could not decrypt Brave cookies.*Keychain/);
+  assert.doesNotMatch(denied.stderr, /sign in|fixture-secret/);
+  assert.equal(await readFile(f.output, 'utf8'), 'preserve existing destination');
+  const selected = f.run('--profile', 'Default');
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.match(await readFile(f.output, 'utf8'), /fixture-session/);
+  assert.deepEqual(await readdir(f.temp), []);
+});
+
+test('Brave SQLite backup includes a committed session cookie still in the source WAL', async t => {
+  const f = await braveFixture(t);
+  const db = await f.makeProfile('Default', login);
+  const writer = spawn('/usr/bin/sqlite3', [db], { stdio: ['pipe', 'pipe', 'pipe'] });
+  t.after(() => { writer.stdin.end(); writer.kill(); });
+  const ready = new Promise((resolve, reject) => {
+    let stdout = '';
+    writer.on('error', reject);
+    writer.once('exit', code => reject(new Error(`SQLite writer exited early: ${code}`)));
+    writer.stdout.on('data', data => { stdout += data; if (stdout.includes('READY')) resolve(); });
+  });
+  writer.stdin.write(`PRAGMA journal_mode=WAL;\n${sessionCookie}\nSELECT 'READY';\n`);
+  await ready;
+  assert.ok((await stat(`${db}-wal`)).size > 0);
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(await readFile(f.output, 'utf8'), /fixture-session/);
   assert.deepEqual(await readdir(f.temp), []);
 });
