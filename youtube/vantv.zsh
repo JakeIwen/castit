@@ -152,9 +152,11 @@ list_queue() {
 }
 
 queue_video() {
-  local url=${1:-$(front_tab_url)} id start reply
+  local url=${1:-} id start reply parsed
+  [[ -n $url ]] || url=$(front_tab_url) || return 1
   is_youtube "$url" || usage
-  read -r id start <<< "$(video_id "$url")" || { print -u2 "No video id in $url"; exit 1 }
+  parsed=$(video_id "$url") || { print -u2 "No video id in $url"; exit 1 }
+  read -r id start <<< "$parsed"
   reply=$(post queue "{\"action\":\"add\",\"videoId\":\"$id\"}")
   [[ $reply == *'"done":true'* ]] || { print -u2 'Van TV did not queue the video (the queue may be full).'; exit 1 }
   print -r -- "Queued on Van TV: $url"
@@ -210,25 +212,40 @@ video_id() {
   print -r -- "$id $start"
 }
 
+browser_tab_url() {
+  local browser=$1 tab=$2 result
+  pgrep -xq "$browser" || return 1
+  if result=$(osascript -e "tell application \"$browser\" to get URL of $tab tab of front window" 2>&1); then
+    print -r -- "$result"
+  elif [[ $result == *-1743* || $result == *"Not authorized to send Apple events"* ]]; then
+    print -u2 -- "Automation permission denied for $browser. In System Settings → Privacy & Security → Automation, allow your terminal to control $browser."
+    return 2
+  else
+    return 1
+  fi
+}
+
 front_tab_url() {
-  local url
-  if pgrep -xq 'Brave Browser'; then
-    url=$(osascript -e 'tell application "Brave Browser" to get URL of active tab of front window' 2>/dev/null || true)
-    is_youtube "$url" && { print -r -- "$url"; return }
-  fi
-  if pgrep -xq 'Google Chrome'; then
-    url=$(osascript -e 'tell application "Google Chrome" to get URL of active tab of front window' 2>/dev/null || true)
-    is_youtube "$url" && { print -r -- "$url"; return }
-  fi
-  if pgrep -xq Safari; then
-    url=$(osascript -e 'tell application "Safari" to get URL of current tab of front window' 2>/dev/null || true)
-    is_youtube "$url" && { print -r -- "$url"; return }
-  fi
+  local url browser tab status
+  for browser in 'Brave Browser' 'Google Chrome' Safari; do
+    tab=active
+    [[ $browser == Safari ]] && tab=current
+    if url=$(browser_tab_url "$browser" "$tab"); then
+      if is_youtube "$url" && video_id "$url" >/dev/null; then
+        print -r -- "$url"; return 0
+      fi
+    else
+      status=$?
+      (( status == 2 )) && return 1
+    fi
+  done
   url=$(pbpaste)
-  is_youtube "$url" && { print -r -- "$url"; return }
+  if is_youtube "$url" && video_id "$url" >/dev/null; then
+    print -r -- "$url"; return 0
+  fi
   print -u2 'No YouTube link given, in the front Brave/Chrome/Safari tab, or on the clipboard.'
   print -u2 'In Firefox, use the Van TV extension button instead.'
-  exit 1
+  return 1
 }
 
 case ${1:-} in
@@ -250,8 +267,10 @@ case ${1:-} in
     esac
     exit ;;
 esac
-url=${1:-$(front_tab_url)}
+url=${1:-}
+[[ -n $url ]] || url=$(front_tab_url) || exit 1
 is_youtube "$url" || usage
-read -r id start <<< "$(video_id "$url")" || { print -u2 "No video id in $url"; exit 1 }
+parsed=$(video_id "$url") || { print -u2 "No video id in $url"; exit 1 }
+read -r id start <<< "$parsed"
 post cast "{\"videoId\":\"$id\",\"position\":$start}" >/dev/null
 print -r -- "Casting to Van TV: $url"

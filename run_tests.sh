@@ -12,4 +12,5 @@ cd "$root/youtube/ios-shortcut"
 node --test 'tests/*.test.mjs'
 zsh -n "$root/youtube/ios-shortcut/build.zsh"
 zsh -n "$root/youtube/vantv.zsh"
+zsh "$root/youtube/test_vantv.zsh"
 print 'PASS: castit suite'
