@@ -166,6 +166,7 @@ async function requestJson(fetcher, url, options, timeoutMs) {
 
 export function createReceiverClient({ fetcher = globalThis.fetch,
   baseUrls = config.receiverUrls, timeoutMs = config.requestTimeoutMs } = {}) {
+  // On a worker wake this hint is empty. Every operation can rediscover a reachable URL.
   let preferred;
 
   async function status() {

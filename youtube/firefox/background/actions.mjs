@@ -45,23 +45,43 @@ export function createMessageHandler(browserApi, receiver, videoDetails) {
 }
 
 export async function showCastResult(browserApi, operation, success = 'Van TV — cast accepted') {
+  const toolbar = browserApi.action ?? browserApi.browserAction;
   try {
     await operation();
-    await browserApi.browserAction.setBadgeText({ text: '' });
-    await browserApi.browserAction.setTitle({ title: success });
+    await toolbar.setBadgeText({ text: '' });
+    await toolbar.setTitle({ title: success });
   } catch (error) {
-    await browserApi.browserAction.setBadgeText({ text: '!' });
-    await browserApi.browserAction.setTitle({ title: error.message || 'Van TV request failed' });
+    await toolbar.setBadgeText({ text: '!' });
+    await toolbar.setTitle({ title: error.message || 'Van TV request failed' });
   }
 }
 
-export async function installContextMenus(browserApi, receiver) {
+async function createContextMenus(browserApi, chromium) {
   const patterns = youtubeMenuPatterns();
+  const title = chromium ? 'Van TV: Cast Now' : menuTitle;
   await browserApi.contextMenus.removeAll();
-  browserApi.contextMenus.create({ id: menu.link, title: menuTitle,
-    contexts: ['link'], targetUrlPatterns: patterns.link });
-  browserApi.contextMenus.create({ id: menu.page, title: menuTitle,
-    contexts: ['page'], documentUrlPatterns: patterns.page });
+  for (const item of [
+    { id: menu.link, title, contexts: ['link'], targetUrlPatterns: patterns.link },
+    { id: menu.page, title, contexts: ['page'], documentUrlPatterns: patterns.page },
+  ]) {
+    if (chromium) {
+      await new Promise((resolve, reject) => browserApi.contextMenus.create(item, () => {
+        const error = browserApi.runtime.lastError;
+        if (error) reject(new Error(error.message));
+        else resolve();
+      }));
+    } else browserApi.contextMenus.create(item);
+  }
+}
+
+export function installContextMenus(browserApi, receiver) {
+  const chromium = Boolean(browserApi.sidePanel);
+  const create = () => createContextMenus(browserApi, chromium);
+  // MV3 menus survive worker shutdown, but the click listener must be restored
+  // synchronously on every wake, not after an asynchronous menu rebuild.
+  if (chromium) browserApi.runtime.onInstalled.addListener(() => {
+    void create().catch(error => console.error('Van TV context menu setup failed', error));
+  });
   const linkVideo = info => {
     const video = parseYouTubeVideo(info.linkUrl);
     if (!video) throw new Error('This link is not a YouTube video');
@@ -86,19 +106,21 @@ export async function installContextMenus(browserApi, receiver) {
       queue: async (_info, tab) => queued(await queueTab(browserApi, receiver, tab)),
     },
   };
-  browserApi.contextMenus.onClicked.addListener((info, tab) => {
+  const onClick = (info, tab) => {
     const item = actions[info.menuItemId];
     if (!item) return;
     // Opening a sidebar requires the menu gesture, before the request yields.
     // A sidebar failure must not prevent the cast or queue operation.
-    void browserApi.sidebarAction.open().catch(error => {
-      console.warn('Van TV sidebar could not open', error);
-    });
-    const queue = info.modifiers?.includes('Shift');
+    openRemote(browserApi, tab);
+    const queue = !chromium && info.modifiers?.includes('Shift');
     const operation = queue ? item.queue : item.cast;
     const success = queue ? 'Van TV — added to the queue' : 'Van TV — cast accepted';
     void showCastResult(browserApi, () => operation(info, tab), success);
-  });
+  };
+  const listen = () => browserApi.contextMenus.onClicked.addListener(onClick);
+  if (!chromium) return create().then(listen);
+  listen();
+  return Promise.resolve();
 }
 
 async function saveVideo(receiver, url) {
@@ -109,7 +131,21 @@ async function saveVideo(receiver, url) {
   return result;
 }
 
+function openRemote(browserApi, tab) {
+  const panel = browserApi.sidePanel;
+  if (panel && !Number.isInteger(tab?.windowId)) return;
+  const opened = panel ? panel.open({ windowId: tab.windowId }) : browserApi.sidebarAction.open();
+  void opened.catch(error => console.warn('Van TV sidebar could not open', error));
+}
+
 export function installRemoteAction(browserApi) {
+  if (browserApi.sidePanel) {
+    browserApi.runtime.onInstalled.addListener(() => {
+      void browserApi.sidePanel.setPanelBehavior({ openPanelOnActionClick: true })
+        .catch(error => console.warn('Van TV toolbar side panel could not be set', error));
+    });
+    return;
+  }
   browserApi.browserAction.onClicked.addListener(() => {
     void browserApi.sidebarAction.toggle().catch(error => {
       console.warn('Van TV sidebar could not toggle', error);
@@ -141,7 +177,11 @@ export function installSidebarShortcut(browserApi) {
 }
 
 export function installCommands(browserApi, receiver) {
-  browserApi.commands.onCommand.addListener(command => {
+  browserApi.commands.onCommand.addListener((command, tab) => {
+    if (browserApi.sidePanel && command === config.chromiumRemoteCommand) {
+      openRemote(browserApi, tab);
+      return;
+    }
     if (command !== config.command) return;
     void showCastResult(browserApi, async () => castTab(browserApi, receiver, await activeTab(browserApi)));
   });

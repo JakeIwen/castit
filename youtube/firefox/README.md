@@ -1,4 +1,4 @@
-# Van TV Firefox extension
+# Van TV browser extension
 
 Cast YouTube videos and their playback position to the [receiver](../receiver/README.md),
 or control playback from the toolbar-opened sidebar. Requires a reachable receiver with
@@ -6,7 +6,7 @@ or control playback from the toolbar-opened sidebar. Requires a reachable receiv
 
 ## Configure and build
 
-From this directory:
+From this directory, if you do not already have a `local.json`:
 
 ```sh
 cp ../local.example.json ../local.json
@@ -19,6 +19,14 @@ Edit `senders` in `../local.json`:
   and fragments; the receiver's status port is normally 8795.
 - `extensionId`: non-empty Firefox extension ID. Choose your own ID for a new
   installation and keep it unchanged so later builds update the same add-on.
+  Not required for a Chromium build.
+- `chromiumPublicKey`: optional base64 DER SubjectPublicKeyInfo public key.
+  Leave it `null` to use Chromium's path-based ID; keep `dist/chromium/` at
+  the same absolute path when rebuilding. Set the key **before first load**
+  if you need the same ID across checkouts or machines. Use only a public
+  key, never the private key. Changing strategies or keys changes the ID.
+  The receiver already accepts extension-origin JSON requests from either
+  browser; it does not use either ID for authentication.
 
 `local.json` is ignored by Git. To use another file, set `CASTIT_LOCAL_CONFIG`;
 relative paths resolve from this directory when building.
@@ -30,12 +38,12 @@ zsh build.zsh
 Requires Node.js and the macOS `/usr/bin/zip`; no npm packages are needed.
 The builder validates the config, generates `manifest.json` from
 `manifest.template.json`, and writes receiver addresses into `local-config.js`.
-Only the background page needs these addresses. Outputs are:
+Only the background page or worker needs these addresses. Outputs are:
 
 - `dist/van-tv.xpi`: unsigned installable archive.
 - `dist/extension/`: unpacked extension for temporary development loads.
 
-Both outputs contain your local addresses and extension ID. `dist/` is ignored
+These Firefox outputs contain your local addresses and Firefox extension ID. `dist/` is ignored
 by Git; review those values before sharing a build. Bump the version in
 `manifest.template.json` for each published update.
 
@@ -57,7 +65,47 @@ by Git; review those values before sharing a build. Bump the version in
 The preference and confirmation dialogs have no supported Firefox CLI.
 Rebuild and install the XPI again after source or configuration changes.
 
-## Temporary development load
+## Install in Brave (Chromium MV3)
+
+From this directory, run `zsh build.zsh --chromium`. The Mac build uses
+`/usr/bin/sips` to render the shared SVG as a Chromium-compatible PNG. It
+prints the absolute path to `dist/chromium/`; this ignored directory contains
+local receiver addresses. It does not replace either Firefox output.
+
+1. In Brave (Chromium 123 or newer), open `brave://extensions` and enable
+   **Developer mode**.
+2. Click **Load unpacked** and select the printed directory. Pin **Van TV**
+   from the Extensions menu, and reload any open YouTube tabs.
+3. After each rebuild, click **Reload** on the extension card, then reload
+   YouTube. Check **Errors** on the card or inspect its service worker if needed.
+
+The toolbar action opens the side panel; Brave owns the panel close control.
+At `brave://extensions/shortcuts` you can assign **Open the Van TV remote**;
+it opens the panel in the active window and does not toggle it. **Alt+Shift+V**
+casts the active YouTube tab if the shortcut is available. F16 is Firefox-only.
+Brave's context menu casts now; use **Queue** in the remote to queue the active
+video since Chromium does not report Shift-click on this menu.
+
+The MV3 worker starts on demand. Receiver selection is re-probed on a cold
+start, and YouTube metadata is fetched again if its in-memory cache went away.
+Actual playback, queue, and settings still live on the receiver. No extension
+storage permission is needed.
+
+## Optional watch history
+
+`zsh push-youtube-cookies.zsh` still uses Firefox. To use a signed-in Brave
+profile, run `zsh push-youtube-cookies.zsh --browser brave`, optionally adding
+`--profile 'Profile 1'` (the profile folder name or path from `brave://version`).
+Without `--profile`, yt-dlp chooses a Brave cookie database. The exporter uses
+Homebrew yt-dlp's Python environment or `python3` with yt-dlp installed; set
+`CASTIT_YTDLP_PYTHON` to override the interpreter. macOS may ask for access to
+**Brave Safe Storage**; verify the prompt and grant access only if you want to
+export the signed-in session. Only current YouTube/Google cookies are written.
+Add `--output <file>` for a local-only check (owner-only; delete it after use).
+The default installs on the configured receiver; `--remove` disables watch
+history by removing that file, regardless of the browser used to create it.
+
+## Temporary development load (Firefox)
 
 Build first, then open `about:debugging#/runtime/this-firefox`, choose
 **Load Temporary Add-on…**, and select `dist/extension/manifest.json`.
@@ -70,7 +118,7 @@ After edits, rebuild, click **Reload** for the extension, then reload YouTube.
 - The YouTube player's **Van TV** button casts the current playhead. Local
   playback pauses only after the receiver accepts the request. Green feedback
   means accepted, not that receiver playback has started; errors appear on hover.
-- Right-click a YouTube video link or watch-page background for
+- In Firefox, right-click a YouTube video link or watch-page background for
   **Van TV: Cast Now (Shift: Add to Queue)**. A plain click casts now, replacing
   playback and preserving a link's timestamp or the page's playhead; page
   playback pauses after acceptance. **Shift-click** adds to the queue instead:
@@ -94,7 +142,7 @@ After edits, rebuild, click **Reload** for the extension, then reload YouTube.
   receivers get an explicit update message instead of invented diagnostics.
 - The sidebar's title opens the video on YouTube; under it, the channel's avatar,
   name, verified badge and subscriber count link to the channel.
-  The toolbar button toggles the full-height browser sidebar; the queue uses the remaining height
+  In Firefox the toolbar button toggles the full-height sidebar; in Brave it opens the side panel. The queue uses the remaining height
   and scrolls only when its entries do not fit. Routine polling updates changed
   values without flashing the activity indicator or rebuilding unchanged rows.
 - The sidebar shows state, title and a scrubber. Drag or use arrow keys
@@ -174,28 +222,30 @@ After edits, rebuild, click **Reload** for the extension, then reload YouTube.
   bar static. Older receivers without played history still show the current
   video and their upcoming queue.
 - **Alt+Shift+V** (Option+Shift+V on Mac) casts the active YouTube tab.
-  Reassign it in `about:addons` → gear menu → **Manage Extension Shortcuts**.
+  Reassign it in `about:addons` → gear menu → **Manage Extension Shortcuts**,
+  or at `brave://extensions/shortcuts`.
   Shortcut/menu failures put `!` on the toolbar; its tooltip gives the error.
 
 ## Permissions and network behavior
 
 - `contextMenus`: the video-link and watch-page cast/queue actions.
 - `tabs`: active-tab URL for casting and URL-only fallback; no saved history.
-- `https://www.youtube.com/*`: the background page reads the playing video's
+- `https://www.youtube.com/*`: the background reads the playing video's
   channel (oEmbed for name and link, the channel page once per channel for
   avatar, subscriber count and verified badge) without cookies. The avatar
   image loads from YouTube's image host.
 - Receiver host permissions are derived from `receiverUrls`, preserving HTTP
-  or HTTPS. Firefox host patterns cannot restrict access to a particular port;
+  or HTTPS. Extension host patterns cannot restrict access to a particular port;
   requests use only the configured base URLs.
 - Content scripts run on `*://www.youtube.com/*` and send extension messages,
   not HTTP requests. No web-accessible resources, cookies, storage, downloads,
-  scripting or notification permission is declared.
+  scripting or notification permission is declared. The Chromium target puts
+  hosts in `host_permissions` and adds `sidePanel` for the remote.
 
-Only the background page performs HTTP. Failed reads can try another configured
+Only the background page or worker performs receiver HTTP. Failed reads can try another configured
 URL; an ambiguous POST failure is never retried, preventing duplicate writes.
 Requests omit cookies, reject redirects and time out. Receiver text is never
-rendered as HTML. The receiver must allow absent, `null` or `moz-extension://`
+rendered as HTML. The receiver must allow absent, `null`, `moz-extension://` or `chrome-extension://`
 origins for JSON POSTs. These unauthenticated endpoints belong on a trusted
 network, not the public internet.
 
@@ -203,7 +253,8 @@ network, not the public internet.
 
 `build/generate-config.mjs` owns config validation and generation; root `config.js`
 owns extension-wide YouTube patterns, messages and controls. `background/page.html`
-loads the generated root `local-config.js` before `background/main.mjs`.
+and `background/worker.mjs` load the generated root `local-config.js` before
+`background/main.mjs`.
 `background/receiver-client.mjs` owns HTTP, `background/video-details.mjs` owns
 YouTube channel lookups, `background/tab-casting.mjs` handles playhead handoff and
 tab queuing, and `background/actions.mjs` handles messages, menus and shortcuts.
@@ -223,7 +274,7 @@ live in `theme/tokens.css`. `playback/diagnostics.mjs` validates receiver measur
 `popup/dom-state.mjs` avoids redundant text, attribute
 and property writes during polling. `tests/` mirrors these feature folders; the receiver
 fixture lives beside its background tests.
-`build.zsh` keeps the same feature folders in both packaged outputs.
+`build.zsh` keeps the same feature folders in both browser builds.
 
 ```sh
 node --test 'tests/**/*.test.mjs'

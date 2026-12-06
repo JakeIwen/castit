@@ -9,7 +9,7 @@ const scripts = await Promise.all(manifest.content_scripts[0].js
   .map(path => readFile(new URL(`../../${path}`, import.meta.url), 'utf8')));
 
 function page({ heading = '  Watch page title  ', title = '(3) Document title - YouTube',
-  playerData = null, flexyId = videoId } = {}) {
+  playerData = null, flexyId = videoId, namespace = 'browser' } = {}) {
   let listener, click, button;
   const sent = [];
   const controls = { prepend: node => { button = node; node.parentElement = controls; } };
@@ -27,7 +27,7 @@ function page({ heading = '  Watch page title  ', title = '(3) Document title - 
       createElement: () => ({ dataset: {}, setAttribute() {}, classList: { toggle() {}, remove() {} },
         addEventListener: (_name, handler) => { click = handler; } }),
     },
-    browser: { runtime: {
+    [namespace]: { runtime: {
       onMessage: { addListener: callback => { listener = callback; } },
       sendMessage: async message => { sent.push(message); return { ok: true }; },
     } },
@@ -35,19 +35,21 @@ function page({ heading = '  Watch page title  ', title = '(3) Document title - 
     requestAnimationFrame() {}, clearTimeout() {}, setTimeout() {},
   };
   for (const script of scripts) runInNewContext(script, context);
-  return { context, sent, message: message => listener(message),
+  return { context, sent, message: message => new Promise(resolve => listener(message, {}, resolve)),
     click: () => click({ preventDefault() {}, stopPropagation() {} }) };
 }
 
 const plain = value => JSON.parse(JSON.stringify(value));
 
 test('getVideo and the player button send the watch-page title with the playhead', async () => {
-  const p = page();
-  const selection = await p.message({ type: 'get-video', url: p.context.location.href, videoId });
-  assert.deepEqual(plain(selection), { videoId, position: 42, title: 'Watch page title' });
-  p.click();
-  await Promise.resolve();
-  assert.deepEqual(plain(p.sent), [{ type: 'cast', videoId, position: 42, title: 'Watch page title' }]);
+  for (const namespace of ['browser', 'chrome']) {
+    const p = page({ namespace });
+    const selection = await p.message({ type: 'get-video', url: p.context.location.href, videoId });
+    assert.deepEqual(plain(selection), { videoId, position: 42, title: 'Watch page title' });
+    p.click();
+    await Promise.resolve();
+    assert.deepEqual(plain(p.sent), [{ type: 'cast', videoId, position: 42, title: 'Watch page title' }]);
+  }
 });
 
 test('missing or blank watch headings use the cleaned document title, and stale URLs still refuse', async () => {

@@ -1,7 +1,7 @@
 // A classic script lets content scripts share these constants without exposing
 // extension modules as web-accessible resources. ES modules import it for effect.
 globalThis.VAN_TV_CONFIG = Object.freeze({
-  // Only the background page loads generated receiver addresses before this script.
+  // Only the background entry point loads generated receiver addresses before this script.
   receiverUrls: Object.freeze(globalThis.VAN_TV_LOCAL?.receiverUrls ?? []),
   requestTimeoutMs: 3000,
   pollIntervalMs: 2000,
@@ -49,6 +49,7 @@ globalThis.VAN_TV_CONFIG = Object.freeze({
     backwardTwentySeconds: -20, forwardTwentySeconds: 20,
   }),
   command: 'cast-active-tab',
+  chromiumRemoteCommand: 'open-remote',
   // Firefox rejects F13–F19 as a manifest suggested_key but accepts them from
   // commands.update. Not F13–F15: Firefox on macOS reports those keys as
   // PrintScreen, ScrollLock and Pause, so such a shortcut never fires.

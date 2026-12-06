@@ -31,12 +31,13 @@ async function fixture(t) {
   await Promise.all([home, temp, profile].map(path => mkdir(path, { recursive: true, mode: 0o700 })));
   const output = join(root, 'output.txt');
   const config = join(root, 'local.json');
-  const run = (...args) => spawnSync('zsh', [script, ...args, '--output', output], {
+  const runWithEnv = (env, ...args) => spawnSync('zsh', [script, ...args, '--output', output], {
     encoding: 'utf8', env: { ...process.env, HOME: home, TMPDIR: temp,
-      CASTIT_LOCAL_CONFIG: config },
+      CASTIT_LOCAL_CONFIG: config, ...env },
   });
+  const run = (...args) => runWithEnv({}, ...args);
   const database = join(profile, 'cookies.sqlite');
-  return { root, home, temp, profile, output, run, database, config };
+  return { root, home, temp, profile, output, run, runWithEnv, database, config };
 }
 
 const session = insert('.google.com', '__Secure-3PSID', 'fixture-google-session')
@@ -153,4 +154,50 @@ test('cookie exporter rejects invalid configured profile paths and malformed JSO
   const result = f.run();
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Invalid JSON/);
+});
+
+
+test('Brave export passes the profile to yt-dlp, writes only scoped cookies, and fails closed', async t => {
+  const f = await fixture(t);
+  const python = join(f.root, 'fixture-python');
+  await writeFile(python, `#!/usr/bin/python3
+import runpy, sys, types
+from http.cookiejar import Cookie, MozillaCookieJar
+
+class YoutubeDL:
+    def __init__(self, options, auto_init):
+        assert not auto_init and 'cookiefile' not in options
+        source, profile = options['cookiesfrombrowser']
+        assert source == 'brave' and profile in ('Profile 1', 'Signed out')
+        self.cookiejar = MozillaCookieJar()
+        for domain, name, value, expiry in (
+            ('.youtube.com', 'LOGIN_INFO', 'fixture-youtube', 9999999999),
+            ('.google.com', 'SID', 'fixture-session' if profile == 'Profile 1' else '', 9999999999),
+            ('.example.com', 'SID', 'fixture-unrelated', 9999999999),
+            ('.google.com.evil.example', 'SID', 'fixture-lookalike', 9999999999),
+            ('.youtube.com', 'OLD', 'fixture-expired', 1),
+        ):
+            self.cookiejar.set_cookie(Cookie(0, name, value, None, False, domain, True,
+                                             True, '/', True, True, expiry, False, None, None, {}))
+    def __enter__(self): return self
+    def __exit__(self, *args): print('fixture-session')
+
+sys.modules['yt_dlp'] = types.SimpleNamespace(YoutubeDL=YoutubeDL)
+sys.argv = sys.argv[3:]
+runpy.run_path(sys.argv[0], run_name='__main__')
+`, { mode: 0o700 });
+  const run = profile => f.runWithEnv({ CASTIT_YTDLP_PYTHON: python }, '--browser', 'brave', '--profile', profile);
+  const result = run('Profile 1');
+  assert.equal(result.status, 0, result.stderr);
+  const exported = await readFile(f.output, 'utf8');
+  assert.match(exported, /fixture-youtube/);
+  assert.match(exported, /fixture-session/);
+  assert.doesNotMatch(exported, /fixture-unrelated|fixture-lookalike|fixture-expired/);
+  assert.doesNotMatch(result.stdout + result.stderr, /fixture-session/);
+  assert.equal((await stat(f.output)).mode & 0o777, 0o600);
+  const failed = run('Signed out');
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /No signed-in session cookies/);
+  assert.equal(await readFile(f.output, 'utf8'), exported);
+  assert.deepEqual(await readdir(f.temp), []);
 });

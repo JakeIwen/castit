@@ -49,7 +49,7 @@ async function fetchResponse(fetcher, url, timeoutMs) {
   return response;
 }
 
-// Results are cached for the background page's lifetime; failures are not, so
+// This cache is disposable when the background stops. Failures are not cached, so
 // a later popup can retry.
 function cached(cache, key, load) {
   if (!cache.has(key)) {

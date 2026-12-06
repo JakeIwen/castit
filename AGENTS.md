@@ -36,6 +36,7 @@ keep IP addresses, extension IDs, cookies and other private details out.
 | `/api/library` and `receiver.videoStore` | saved-video senders; `youtube/receiver/src/video-store/video-store.mjs` owns the mounted store, with no fixed proxy port |
 | the store's folder name `van-tv` at the root of the EXFAT512 drive | the Pi's daily EXFAT snapshot excludes `/van-tv/` (`JakeIwen/scripts` `pi/scripts/backup/exfat_snapshot.sh`); renaming or moving the store needs that exclusion changed too, or videos land in the hdd1tb snapshots |
 | extension ID from `senders.extensionId` | installed Firefox add-on; changing it installs a separate add-on |
+| `youtube/firefox/dist/chromium/`, optional `senders.chromiumPublicKey` | installed unpacked Chromium extension; keep the install path fixed if no key is set, or keep the same public key to retain the ID across paths; the receiver does not pin either browser ID |
 | `youtube/vantv.zsh` | the Mac `vantv` alias in `~/.zshrc` |
 | an `mpv` process exists only while a video is loaded or playing | the Pi's labwc idle-blanking hook `~/.config/labwc/blank-when-idle.sh` (source in `JakeIwen/scripts` `pi/configs/labwc/`, installed by `pi/sync_scripts.sh`), which holds the screen on while `pgrep -x mpv` matches |
 
@@ -94,13 +95,15 @@ keep IP addresses, extension IDs, cookies and other private details out.
   playback tests. `deploy.sh` (Mac) stages a release and `controller.sh`
   (Pi) installs it.
 - `youtube/firefox/`: `push-youtube-cookies.zsh` runs on the Mac to install
-  receiver watch-history cookies. `build/generate-config.mjs` exports `readLocalConfig`
+  receiver watch-history cookies from Firefox (default) or Brave (via yt-dlp in
+  `brave-cookie-snapshot.py`). `build/generate-config.mjs` exports `readLocalConfig`
   and `senderConfig`, the shared sender reader/validator for the extension and
   iOS Shortcut; its CLI generates the manifest (from `manifest.template.json`) and root
   `local-config.js`; `build.zsh` writes folder-preserving `dist/van-tv.xpi`
-  and unpacked `dist/extension/`. Root `config.js` owns extension-wide
-  vocabulary. `background/page.html` loads local config before
-  `background/main.mjs`; `background/receiver-client.mjs` owns HTTP,
+  and unpacked `dist/extension/` for Firefox, or `dist/chromium/` for Brave
+  with `--chromium`. Root `config.js` owns extension-wide vocabulary.
+  `background/page.html` (Firefox) and `background/worker.mjs` (Chromium) load
+  local config before shared `background/main.mjs`; `background/receiver-client.mjs` owns HTTP,
   `background/video-details.mjs` channel name, avatar and subscriber
   lookups, `background/tab-casting.mjs` playhead handoff, and
   `background/actions.mjs` messages, menus and shortcuts.

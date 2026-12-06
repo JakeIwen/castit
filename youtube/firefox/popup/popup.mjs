@@ -14,6 +14,8 @@ import { shortcutFor, shortcutKind } from './keyboard-shortcuts.mjs';
 import { watchUrl } from '../youtube/video-url.mjs';
 import { setAttribute, setBooleanAttribute, setClass, setProperty, setText } from './dom-state.mjs';
 
+const api = globalThis.browser ?? globalThis.chrome;
+const toolbar = api.action ?? api.browserAction;
 const config = globalThis.VAN_TV_CONFIG;
 const ids = [
   'quality', 'quality-status', 'quality-retry', 'subtitles', 'subtitle-status', 'state', 'video', 'elapsed', 'duration', 'scrub', 'notice', 'cast-tab',
@@ -114,7 +116,7 @@ async function withRequest(operation) {
 
 async function send(type, fields = {}, foreground = false) {
   const request = async () => {
-    const response = await browser.runtime.sendMessage({ type, ...fields });
+    const response = await api.runtime.sendMessage({ type, ...fields });
     if (!response?.ok) throw new Error(response?.error || 'Van TV request failed');
     return response.data;
   };
@@ -136,7 +138,7 @@ function renderActivity() {
 
 async function openYouTube(url, background = false) {
   try {
-    await withRequest(() => browser.tabs.create(background ? { url, active: false } : { url }));
+    await withRequest(() => api.tabs.create(background ? { url, active: false } : { url }));
   } catch (error) { messages.setNotice(error.message, true); }
 }
 
@@ -390,7 +392,7 @@ window.addEventListener('pagehide', () => {
   queueList.destroy();
   savedVideos.destroy();
 });
-void browser.browserAction.setBadgeText({ text: '' });
-void browser.browserAction.setTitle({ title: 'Van TV' });
+void toolbar.setBadgeText({ text: '' });
+void toolbar.setTitle({ title: 'Van TV' });
 progressTimer = setInterval(updateProgress, config.progressIntervalMs);
 void poll();

@@ -1,3 +1,4 @@
+const runtime = (globalThis.browser ?? globalThis.chrome).runtime;
 const config = globalThis.VAN_TV_CONFIG;
 const cleanVideoTitle = globalThis.VAN_TV_CLEAN_VIDEO_TITLE;
 const buttonId = 'van-tv-cast-button';
@@ -63,7 +64,7 @@ async function cast(button) {
   button.disabled = true;
   feedback(button, 'Sending to Van TV…', 'pending');
   try {
-    const result = await browser.runtime.sendMessage({ type: config.message.cast, ...video });
+    const result = await runtime.sendMessage({ type: config.message.cast, ...video });
     if (!result?.ok) throw new Error(result?.error || 'Van TV request failed');
     pauseCurrent(video.videoId);
   } catch (error) {
@@ -111,16 +112,16 @@ function scheduleButton() {
   requestAnimationFrame(ensureButton);
 }
 
-browser.runtime.onMessage.addListener(message => {
+runtime.onMessage.addListener((message, _sender, respond) => {
   if (message?.type === config.message.getVideo) {
     // The background parsed this exact URL; avoid another URL parser here and
     // refuse a stale selection if YouTube navigated while the message travelled.
-    return Promise.resolve(location.href === message.url
+    respond(location.href === message.url
       ? { videoId: message.videoId, position: currentPosition(), title: currentTitle(message.videoId) } : null);
   }
   if (message?.type === config.message.castAccepted) {
     pauseCurrent(message.videoId, message.url);
-    return Promise.resolve();
+    respond();
   }
   return undefined;
 });
