@@ -1,34 +1,35 @@
 {
-  "manifest_version": 2,
   "name": "Van TV",
   "version": "1.22.0",
   "description": "Cast YouTube videos to a Van TV receiver on your local network.",
-  "browser_specific_settings": {
-    "gecko": { "strict_min_version": "102.0" }
-  },
-  "permissions": ["contextMenus", "tabs", "https://www.youtube.com/*"],
-  "background": { "page": "background/page.html" },
-  "browser_action": {
-    "default_title": "Van TV", "default_icon": "icon.svg"
-  },
-  "sidebar_action": {
-    "default_title": "Van TV", "default_panel": "popup/popup.html",
-    "default_icon": "icon.svg", "open_at_install": false
-  },
-  "icons": { "48": "icon.svg", "96": "icon.svg" },
-  "content_scripts": [{
-    "matches": ["*://www.youtube.com/*"],
-    "js": ["config.js", "youtube/video-title.js", "content/player-button.js"],
-    "css": ["theme/tokens.css", "content/player-button.css"],
-    "run_at": "document_idle"
-  }],
+  "permissions": [
+    "contextMenus",
+    "tabs",
+    "https://www.youtube.com/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://www.youtube.com/*"
+      ],
+      "js": [
+        "config.js",
+        "youtube/video-title.js",
+        "content/player-button.js"
+      ],
+      "css": [
+        "theme/tokens.css",
+        "content/player-button.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
   "commands": {
     "cast-active-tab": {
-      "suggested_key": { "default": "Alt+Shift+V" },
+      "suggested_key": {
+        "default": "Alt+Shift+V"
+      },
       "description": "Cast the active YouTube tab to Van TV"
-    },
-    "_execute_sidebar_action": {
-      "description": "Show or hide the Van TV remote"
     }
   }
 }

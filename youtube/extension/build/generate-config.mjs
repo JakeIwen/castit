@@ -16,7 +16,7 @@ export async function readLocalConfig(path) {
   catch { throw new Error(`Invalid JSON in local config: ${path}.`); }
 }
 
-export function senderConfig(local, { firefox = true } = {}) {
+export function senderConfig(local, { firefox = false } = {}) {
   const senders = local?.senders;
   if (!Array.isArray(senders?.receiverUrls) || senders.receiverUrls.length === 0) {
     throw new Error('senders.receiverUrls must be a non-empty array of HTTP(S) base URLs.');
@@ -31,10 +31,11 @@ export function senderConfig(local, { firefox = true } = {}) {
     }
     return url.href.replace(/\/+$/, '');
   });
-  if (firefox && (typeof senders.extensionId !== 'string' || !senders.extensionId.trim())) {
-    throw new Error('senders.extensionId must be a non-empty string. Keep it unchanged when updating an installed extension.');
+  const { firefoxExtensionId } = senders;
+  if (firefox && (typeof firefoxExtensionId !== 'string' || !firefoxExtensionId.trim())) {
+    throw new Error('senders.firefoxExtensionId must be a non-empty string. Keep it unchanged when updating an installed extension.');
   }
-  return { receiverUrls, extensionId: senders.extensionId };
+  return { receiverUrls, firefoxExtensionId };
 }
 
 function chromiumKey(local) {
@@ -51,46 +52,37 @@ function chromiumKey(local) {
   return key;
 }
 
-function chromiumManifest(template, hosts, key, { chromiumRemoteCommand, sidebarShortcut }) {
-  const { browser_specific_settings, sidebar_action, browser_action, background, icons,
-    permissions, commands, ...shared } = template;
-  const { [sidebarShortcut.command]: firefoxSidebar, ...sharedCommands } = commands;
-  return {
-    ...shared,
-    manifest_version: 3,
-    // The worker uses the side panel API and Promise-based contextMenus.removeAll.
-    minimum_chrome_version: '123',
-    permissions: [...permissions.filter(value => !value.includes('://')), 'sidePanel'],
-    host_permissions: [...new Set([...permissions.filter(value => value.includes('://')), ...hosts])],
-    background: { service_worker: 'background/worker.mjs', type: 'module' },
-    action: { ...browser_action, default_icon: 'icon.png' },
-    side_panel: { default_path: sidebar_action.default_panel },
-    icons: { 48: 'icon.png' },
-    commands: { ...sharedCommands, [chromiumRemoteCommand]: { description: 'Open the Van TV remote' } },
-    ...(key && { key }),
-  };
-}
+const configureManifest = {
+  async brave(manifest, { hosts, local }) {
+    const key = chromiumKey(local);
+    // The iOS builder imports the sender config without extension runtime files.
+    await import('../config.js');
+    const { chromiumRemoteCommand } = globalThis.VAN_TV_CONFIG;
+    const { permissions } = manifest;
+    manifest.permissions = [...permissions.filter(value => !value.includes('://')), 'sidePanel'];
+    manifest.host_permissions = [...new Set([...permissions.filter(value => value.includes('://')), ...hosts])];
+    manifest.commands[chromiumRemoteCommand] = { description: 'Open the Van TV remote' };
+    if (key) manifest.key = key;
+  },
+  firefox(manifest, { hosts, firefoxExtensionId }) {
+    manifest.browser_specific_settings.gecko.id = firefoxExtensionId;
+    manifest.permissions.push(...new Set(hosts));
+  },
+};
 
-async function generate(configPath, outputDir, target = 'firefox') {
-  const firefox = target === 'firefox';
+async function generate(configPath, outputDir, target = 'brave') {
+  if (!Object.hasOwn(configureManifest, target)) throw new Error('Build target must be brave or firefox.');
   const local = await readLocalConfig(configPath);
-  const { receiverUrls, extensionId } = senderConfig(local, { firefox });
-  const template = JSON.parse(await readFile(new URL('../manifest.template.json', import.meta.url), 'utf8'));
+  const { receiverUrls, firefoxExtensionId } = senderConfig(local, { firefox: target === 'firefox' });
+  const base = JSON.parse(await readFile(new URL('../manifest.base.json', import.meta.url), 'utf8'));
+  const platform = JSON.parse(await readFile(new URL(`../platforms/${target}/manifest.json`, import.meta.url), 'utf8'));
+  const manifest = { ...base, ...platform, commands: { ...base.commands, ...platform.commands } };
   const hosts = receiverUrls.map(value => {
     const url = new URL(value);
     // Extension host permissions cannot be limited to the receiver's port.
     return `${url.protocol}//${url.hostname}/*`;
   });
-  let manifest;
-  if (firefox) {
-    template.browser_specific_settings.gecko.id = extensionId;
-    template.permissions.push(...new Set(hosts));
-    manifest = template;
-  } else {
-    // The iOS builder imports the sender config without extension runtime files.
-    await import('../config.js');
-    manifest = chromiumManifest(template, hosts, chromiumKey(local), globalThis.VAN_TV_CONFIG);
-  }
+  await configureManifest[target](manifest, { hosts, local, firefoxExtensionId });
   await writeFile(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
   await writeFile(join(outputDir, 'local-config.js'),
     `globalThis.VAN_TV_LOCAL = Object.freeze({ receiverUrls: Object.freeze(${JSON.stringify(receiverUrls)}) });\n`);

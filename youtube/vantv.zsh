@@ -1,6 +1,6 @@
 #!/bin/zsh
 # vantv: cast a YouTube video from the Mac to the Van TV receiver (./receiver)
-# over its LAN status server. The Firefox extension (./firefox) speaks the same
+# over its LAN status server. The browser extension (./extension) speaks the same
 # /api/cast and /api/control endpoints.
 set -euo pipefail
 
@@ -244,7 +244,7 @@ front_tab_url() {
     print -r -- "$url"; return 0
   fi
   print -u2 'No YouTube link given, in the front Brave/Chrome/Safari tab, or on the clipboard.'
-  print -u2 'In Firefox, use the Van TV extension button instead.'
+  print -u2 'In Brave, use the Van TV extension button instead.'
   return 1
 }
 

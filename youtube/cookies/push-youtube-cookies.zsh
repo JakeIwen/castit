@@ -87,7 +87,7 @@ if [[ $browser_source == brave ]]; then
     "$profile" "$work/cookies.txt" 3>&2 >/dev/null 2>&1 || fail 'Brave cookie export failed; no destination was modified.'
 else
   if [[ -z $profile && -f $local_config ]]; then
-    profile=$(node --input-type=module - "$here/build/generate-config.mjs" "$local_config" <<'NODE'
+    profile=$(node --input-type=module - "$here/../extension/build/generate-config.mjs" "$local_config" <<'NODE'
 try {
   const { readLocalConfig } = await import(process.argv[2]);
   const local = await readLocalConfig(process.argv[3]);

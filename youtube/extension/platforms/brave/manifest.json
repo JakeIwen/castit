@@ -1,0 +1,18 @@
+{
+  "manifest_version": 3,
+  "minimum_chrome_version": "123",
+  "background": {
+    "service_worker": "background/worker.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Van TV",
+    "default_icon": "icon.png"
+  },
+  "side_panel": {
+    "default_path": "popup/popup.html"
+  },
+  "icons": {
+    "48": "icon.png"
+  }
+}

@@ -26,9 +26,9 @@ async function checkout(t) {
   for (const file of ['generate.mjs', 'workflow.mjs', 'workflow-format.mjs']) {
     await copyFile(join(root, file), join(dir, 'ios-shortcut', file));
   }
-  const validator = join(dir, 'firefox/build/generate-config.mjs');
+  const validator = join(dir, 'extension/build/generate-config.mjs');
   await mkdir(dirname(validator), { recursive: true });
-  await copyFile(new URL('../../firefox/build/generate-config.mjs', import.meta.url), validator);
+  await copyFile(new URL('../../extension/build/generate-config.mjs', import.meta.url), validator);
   await copyFile(examplePath, join(dir, 'local.example.json'));
   return dir;
 }
@@ -164,7 +164,7 @@ test('config override selects only the normalized primary receiver, not private 
   const dir = await checkout(t);
   const local = JSON.parse(await readFile(examplePath, 'utf8'));
   local.senders.receiverUrls = ['https://configured.example:9443/base/', 'http://unused.example:9876'];
-  local.senders.extensionId = 'private-extension@example.invalid';
+  delete local.senders.firefoxExtensionId;
   local.receiver = { sshTarget: 'private-ssh-target', lanAddress: 'private-lan-address' };
   const path = join(dir, 'override.json');
   await writeFile(path, JSON.stringify(local));
@@ -187,7 +187,7 @@ test('missing, malformed and unsafe configs fail without exposing their values',
   await writeFile(path, '{');
   assert.match(generate(dir, path).stderr, /Invalid JSON/);
   for (const url of ['file:///private/value', 'http://private-user:private-password@receiver.example', 'http://receiver.example?private-token=secret']) {
-    await writeFile(path, JSON.stringify({ senders: { receiverUrls: [url], extensionId: 'example' } }));
+    await writeFile(path, JSON.stringify({ senders: { receiverUrls: [url] } }));
     const result = generate(dir, path);
     assert.notEqual(result.status, 0);
     assert.match(result.stderr, /senders.receiverUrls\[0\]/);

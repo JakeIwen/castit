@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
-import { copyFile, cp, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { copyFile, cp, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { runInNewContext } from 'node:vm';
@@ -17,9 +17,9 @@ const examplePath = new URL('../../../local.example.json', import.meta.url);
 const execFileAsync = promisify(execFile);
 
 async function checkout(t) {
-  const workspace = await realpath(await mkdtemp(join(tmpdir(), 'castit-firefox-')));
+  const workspace = await realpath(await mkdtemp(join(tmpdir(), 'castit-extension-')));
   t.after(() => rm(workspace, { recursive: true, force: true }));
-  const dir = join(workspace, 'firefox');
+  const dir = join(workspace, 'extension');
   // No private local.json or prior build output is present in this checkout.
   await cp(root, dir, { recursive: true, filter: path => !path.startsWith(`${root}dist`) });
   await copyFile(examplePath, join(workspace, 'local.example.json'));
@@ -33,59 +33,8 @@ function build(dir, localConfig = '../local.example.json', ...args) {
 }
 
 async function generated(dir, file) {
-  return readFile(join(dir, 'dist/extension', file), 'utf8');
+  return readFile(join(dir, 'dist/brave', file), 'utf8');
 }
-
-test('XPI and unpacked extension match the example config without a private local.json', async t => {
-  const dir = await checkout(t);
-  const example = JSON.parse(await readFile(examplePath, 'utf8')).senders;
-  const output = build(dir);
-  assert.equal(output, join(dir, 'dist/van-tv.xpi'));
-  const files = execFileSync('/usr/bin/unzip', ['-Z1', output], { encoding: 'utf8' }).trim().split('\n');
-  const manifest = JSON.parse(execFileSync('/usr/bin/unzip', ['-p', output, 'manifest.json'], { encoding: 'utf8' }));
-  const template = JSON.parse(await readFile(join(root, 'manifest.template.json'), 'utf8'));
-  const hosts = example.receiverUrls.map(value => {
-    const url = new URL(value);
-    return `${url.protocol}//${url.hostname}/*`;
-  });
-  template.browser_specific_settings.gecko.id = example.extensionId;
-  template.permissions.push(...new Set(hosts));
-  assert.deepEqual(manifest, template);
-  assert.equal(manifest.manifest_version, 2);
-  assert.equal(manifest.browser_action.default_popup, undefined);
-  assert.equal(manifest.sidebar_action.open_at_install, false);
-  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
-  assert.deepEqual(manifest.content_scripts[0].matches, config.youtube.contentMatches);
-  assert.deepEqual(Object.keys(manifest.commands), [config.command, config.sidebarShortcut.command]);
-  assert.equal(manifest.commands[config.command].suggested_key.default, 'Alt+Shift+V');
-  // commands.update can only rebind a declared command; its F16 default would fail manifest validation.
-  assert.equal(manifest.commands[config.sidebarShortcut.command].suggested_key, undefined);
-  const background = await generated(dir, manifest.background.page);
-  const scripts = [...background.matchAll(/<script\b[^>]*src="([^"]+)"/g)].map(match => match[1]);
-  assert.deepEqual(scripts, ['../local-config.js', 'main.mjs']);
-  const required = [manifest.background.page, ...scripts.map(path => join(dirname(manifest.background.page), path)), manifest.sidebar_action.default_panel,
-    manifest.browser_action.default_icon, ...manifest.content_scripts.flatMap(item => [...item.js, ...item.css])];
-  for (const path of required) assert.ok(files.includes(path), `Packaged ${path}`);
-  for (const file of files) {
-    const archived = execFileSync('/usr/bin/unzip', ['-p', output, file]);
-    assert.deepEqual(archived, await readFile(join(dir, 'dist/extension', file)));
-  }
-  const context = {};
-  runInNewContext(await generated(dir, 'local-config.js'), context);
-  runInNewContext(await generated(dir, 'config.js'), context);
-  assert.deepEqual(JSON.parse(JSON.stringify(context.VAN_TV_CONFIG.receiverUrls)), example.receiverUrls);
-  assert.deepEqual(Object.keys(context.VAN_TV_LOCAL), ['receiverUrls']);
-  assert.equal(Object.isFrozen(context.VAN_TV_CONFIG.receiverUrls), true);
-  assert.ok(files.includes('background/receiver-client.mjs'));
-  assert.ok(files.includes('popup/queue-list.mjs'));
-  assert.ok(files.includes('youtube/video-url.mjs'));
-  assert.ok(files.includes('playback/diagnostics.mjs'));
-  assert.ok(files.every(path => !path.startsWith('tests/') && !path.endsWith('.test.mjs')));
-  for (const excluded of ['build.zsh', 'build/generate-config.mjs', 'manifest.template.json', 'README.md', 'local.json']) {
-    assert.equal(files.includes(excluded), false);
-  }
-  assert.equal(manifest.web_accessible_resources, undefined);
-});
 
 test('generated receiver URLs drive the default client through a real local HTTP cast', async t => {
   const dir = await checkout(t);
@@ -96,8 +45,8 @@ test('generated receiver URLs drive the default client through a real local HTTP
   await writeFile(path, JSON.stringify(example));
   build(dir, path);
   await execFileAsync(process.execPath, ['--input-type=module', '-e', `
-    import './dist/extension/local-config.js';
-    import { createReceiverClient } from './dist/extension/background/receiver-client.mjs';
+    import './dist/brave/local-config.js';
+    import { createReceiverClient } from './dist/brave/background/receiver-client.mjs';
     await createReceiverClient().cast('${videoId}', 12.5);
   `], { cwd: dir });
   assert.deepEqual(fixture.requests.map(request => [request.path, request.body]), [
@@ -113,7 +62,7 @@ test('build preserves HTTPS and URL order, strips trailing slashes and deduplica
   await writeFile(path, JSON.stringify(local));
   build(dir, path);
   const manifest = JSON.parse(await generated(dir, 'manifest.json'));
-  assert.deepEqual(manifest.permissions, ['contextMenus', 'tabs', 'https://www.youtube.com/*',
+  assert.deepEqual(manifest.host_permissions, ['https://www.youtube.com/*',
     'https://receiver.example/*', 'http://localhost/*']);
   const context = {};
   runInNewContext(await generated(dir, 'local-config.js'), context);
@@ -134,7 +83,6 @@ test('invalid sender configuration fails clearly without exposing config content
       'http://localhost?secret=value', 'http://localhost/#secret'].map(url => [
       { ...example, receiverUrls: [url] }, /senders.receiverUrls\[0\]/,
     ]),
-    ...[null, 42, '', '   '].map(extensionId => [{ ...example, extensionId }, /senders.extensionId/]),
   ];
   for (const [senders, error] of cases) {
     await writeFile(path, JSON.stringify({ senders, receiver: { private: 'do-not-print' } }));
@@ -163,15 +111,13 @@ test('missing local config and malformed JSON have actionable build errors', asy
   }
 });
 
-test('Chromium builds MV3 from shared assets without replacing Firefox or requiring a Gecko ID', async t => {
+test('Brave builds MV3 from shared assets without a Firefox extension ID', async t => {
   const dir = await checkout(t);
-  const xpi = build(dir);
-  const before = await readFile(xpi);
   const path = join(dir, 'test-local.json');
   await writeFile(path, JSON.stringify({ senders: { receiverUrls: ['https://receiver.example:9443',
     'https://receiver.example:9000', 'http://localhost:8795'], chromiumPublicKey: null } }));
-  const output = build(dir, path, '--chromium');
-  assert.equal(output, join(dir, 'dist/chromium'));
+  const output = build(dir, path, 'brave');
+  assert.equal(output, join(dir, 'dist/brave'));
   const manifest = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
   assert.equal(manifest.manifest_version, 3);
   assert.deepEqual(manifest.permissions, ['contextMenus', 'tabs', 'sidePanel']);
@@ -184,14 +130,31 @@ test('Chromium builds MV3 from shared assets without replacing Firefox or requir
   }
   const icon = await readFile(join(output, manifest.action.default_icon));
   assert.equal(icon.subarray(1, 4).toString(), 'PNG');
-  for (const file of [manifest.side_panel.default_path, 'background/main.mjs',
+  assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+  assert.equal(manifest.commands[config.command].suggested_key.default, 'Alt+Shift+V');
+  assert.equal(manifest.web_accessible_resources, undefined);
+  const files = await readdir(output, { recursive: true });
+  for (const file of [manifest.background.service_worker, manifest.side_panel.default_path,
+    'background/main.mjs', 'background/receiver-client.mjs', 'popup/queue-list.mjs',
+    'youtube/video-url.mjs', 'playback/diagnostics.mjs',
     ...manifest.content_scripts.flatMap(({ js, css }) => [...js, ...css])]) {
-    assert.deepEqual(await readFile(join(output, file), 'utf8'), await generated(dir, file));
+    assert.ok(files.includes(file), `Packaged ${file}`);
   }
-  assert.deepEqual(await readFile(xpi), before);
+  for (const file of ['background/page.html', 'icon.svg', 'platforms', 'tests', 'build.zsh',
+    'build', 'manifest.base.json', 'README.md', 'local.json']) {
+    assert.ok(!files.includes(file), `Excluded ${file}`);
+  }
+  const context = {};
+  runInNewContext(await generated(dir, 'local-config.js'), context);
+  runInNewContext(await generated(dir, 'config.js'), context);
+  assert.deepEqual(JSON.parse(JSON.stringify(context.VAN_TV_CONFIG.receiverUrls)), [
+    'https://receiver.example:9443', 'https://receiver.example:9000', 'http://localhost:8795',
+  ]);
+  assert.deepEqual(Object.keys(context.VAN_TV_LOCAL), ['receiverUrls']);
+  assert.ok(Object.isFrozen(context.VAN_TV_CONFIG.receiverUrls));
 });
 
-test('Chromium optionally embeds a stable public key without leaking invalid config', async t => {
+test('Brave optionally embeds a stable public key without leaking invalid config', async t => {
   const dir = await checkout(t);
   const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 1024 });
   const key = publicKey.export({ type: 'spki', format: 'der' }).toString('base64');
@@ -200,11 +163,11 @@ test('Chromium optionally embeds a stable public key without leaking invalid con
     receiverUrls: ['http://localhost:8795'], chromiumPublicKey,
   } }));
   await setup(key);
-  const output = build(dir, path, '--chromium');
+  const output = build(dir, path, 'brave');
   const manifestPath = join(output, 'manifest.json');
   assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).key, key);
   await setup('do-not-print-secret');
-  const failure = spawnSync('/bin/zsh', [join(dir, 'build.zsh'), '--chromium'], {
+  const failure = spawnSync('/bin/zsh', [join(dir, 'build.zsh'), 'brave'], {
     env: { ...process.env, CASTIT_LOCAL_CONFIG: path }, encoding: 'utf8',
   });
   assert.equal(failure.status, 1);
@@ -213,12 +176,12 @@ test('Chromium optionally embeds a stable public key without leaking invalid con
   assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).key, key);
 });
 
-test('packaged Chromium worker handles an immediate message and registers persistent browser events', async t => {
+test('packaged Brave worker handles an immediate message and registers persistent browser events', async t => {
   const dir = await checkout(t);
   const fixture = await startReceiver(t);
   const path = join(dir, 'test-local.json');
   await writeFile(path, JSON.stringify({ senders: { receiverUrls: [fixture.url] } }));
-  const output = build(dir, path, '--chromium');
+  const output = build(dir, path, 'brave');
   const manifest = JSON.parse(await readFile(join(output, 'manifest.json'), 'utf8'));
   await execFileAsync(process.execPath, ['--input-type=module', '-e', `
     import assert from 'node:assert/strict';

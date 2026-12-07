@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readLocalConfig, senderConfig } from '../firefox/build/generate-config.mjs';
+import { readLocalConfig, senderConfig } from '../extension/build/generate-config.mjs';
 import { createWorkflows } from './workflow.mjs';
 
 try {

@@ -3,7 +3,7 @@ import { isVideoId } from '../youtube/video-id.mjs';
 import { findYouTubeVideo } from '../youtube/video-url.mjs';
 
 // Every action senders without a lounge session can send (the vantv command,
-// the Firefox popup, the Pi's vlcmd/pp shell functions behind the BTT buttons).
+// the browser extension remote, the Pi's vlcmd/pp shell functions behind the BTT buttons).
 export const CONTROL_ACTIONS = Object.freeze(['pause', 'resume', 'toggle', 'stop', 'next', 'previous',
   'seek', 'audio_delay', 'speed', 'volume', 'mute', 'subtitles', 'quality', 'download', 'delete_saved']);
 export const QUEUE_ACTIONS = Object.freeze(['add', 'remove', 'play', 'move', 'clear']);

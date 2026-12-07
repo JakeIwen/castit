@@ -12,7 +12,6 @@
     "depb": "npm --prefix .. run depb",
     "depf": "npm --prefix .. run depf",
     "depr": "npm --prefix .. run depr",
-    "deploy-ff": "open -a 'Firefox Developer Edition' ~/dev/castit/youtube/firefox/dist/van-tv.xpi",
     "deploy-pi": "./deploy.sh"
   },
   "dependencies": {

@@ -4,7 +4,7 @@ import { runInNewContext } from 'node:vm';
 import test from 'node:test';
 
 const videoId = 'dQw4w9WgXcQ';
-const manifest = JSON.parse(await readFile(new URL('../../manifest.template.json', import.meta.url), 'utf8'));
+const manifest = JSON.parse(await readFile(new URL('../../manifest.base.json', import.meta.url), 'utf8'));
 const scripts = await Promise.all(manifest.content_scripts[0].js
   .map(path => readFile(new URL(`../../${path}`, import.meta.url), 'utf8')));
 

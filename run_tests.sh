@@ -6,7 +6,7 @@ root=${0:A:h}
 cd "$root/youtube/receiver"
 npm ci --no-audit --no-fund --silent
 npm test
-cd "$root/youtube/firefox"
+cd "$root/youtube/extension"
 node --test 'tests/**/*.test.mjs'
 cd "$root/youtube/ios-shortcut"
 node --test 'tests/*.test.mjs'
