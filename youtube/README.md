@@ -36,7 +36,9 @@ npm run depr
 ```
 
 `depb` builds the Brave extension; click Reload for Van TV at
-`brave://extensions`. For the first installation, follow the
+`brave://extensions`. If the card loads from a different folder than the one
+`depb` prints, remove it and load the printed folder instead. For the first
+installation, follow the
 [Brave installation instructions](extension/README.md#install-in-brave).
 Brave is the only maintained and tested target. Chrome uses the same build.
 For Firefox (unmaintained, untested, best effort), see the

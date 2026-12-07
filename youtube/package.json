@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "test": "zsh ../run_tests.sh",
-    "depb": "zsh extension/build.zsh brave && echo 'Click Reload for Van TV at brave://extensions'",
+    "depb": "zsh extension/build.zsh brave && echo 'Click Reload for Van TV at brave://extensions. If its card loads from another folder, Remove it and Load unpacked from the path above.'",
     "depf": "zsh extension/build.zsh firefox && open -a 'Firefox Developer Edition' extension/dist/firefox/van-tv.xpi",
     "depr": "bash receiver/deploy.sh install"
   }

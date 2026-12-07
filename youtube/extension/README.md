@@ -46,10 +46,11 @@ addresses. Review those before sharing any build. Set the release version in
    **Developer mode**. The worker uses the side panel API and Promise-based
    `contextMenus.removeAll`.
 2. Click **Load unpacked** and select the printed directory. Pin **Van TV**
-   from the Extensions menu, and reload any open YouTube tabs. If the current
-   installation points to a different directory, load the printed one rather
-   than reloading the old directory. Without a public key, this changes the
-   extension ID and you may need to pin Van TV and set its shortcuts again.
+   from the Extensions menu, and reload any open YouTube tabs. If an existing
+   Van TV card loads from a different directory, click **Remove** on it first:
+   **Reload** rereads the old directory, and two enabled copies both inject the
+   YouTube cast button. Loading from a new directory changes the extension ID
+   unless `chromiumPublicKey` is set, so pin Van TV and set its shortcuts again.
 3. After each rebuild, click **Reload** on the extension card, then reload
    YouTube. Check **Errors** on the card or inspect its service worker if needed.
 

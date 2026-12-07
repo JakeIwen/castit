@@ -244,7 +244,7 @@ front_tab_url() {
     print -r -- "$url"; return 0
   fi
   print -u2 'No YouTube link given, in the front Brave/Chrome/Safari tab, or on the clipboard.'
-  print -u2 'In Brave, use the Van TV extension button instead.'
+  print -u2 'Copy the video URL, or use the Van TV extension button in the browser playing it.'
   return 1
 }
 
