@@ -75,7 +75,7 @@ Before a background save starts extraction or full-track transfers, it requires
 pending with `Waiting for metered connection permission`, without fetching track
 bytes or failing the request. Pending jobs retry every 30 seconds (longer than the
 15-second permission cache), then resume automatically when permitted. Repeating
-Download while pending coalesces with that request. The Firefox save control and
+Download while pending coalesces with that request. The extension’s save control and
 Saved list show the wait reason and keep polling. This is admission before a save,
 not mid-transfer enforcement; ordinary playback buffering is unchanged.
 

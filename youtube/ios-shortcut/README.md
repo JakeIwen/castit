@@ -23,8 +23,8 @@ zsh youtube/ios-shortcut/build.zsh
 
 The generator uses **only the first** `senders.receiverUrls` entry, including
 any base path; the remaining entries are not tried as fallbacks. Put the Pi's
-Tailscale URL first to use it both on and away from the van LAN. It reuses the Firefox generator's exported `readLocalConfig`
-and `senderConfig`; therefore the shared config also requires `extensionId`.
+Tailscale URL first to use it both on and away from the van LAN. The generator
+uses the extension’s shared sender config reader and does not need a browser ID.
 `CASTIT_LOCAL_CONFIG` overrides the config path (relative paths are resolved
 from `youtube/ios-shortcut/` by the build script). For an example-only build:
 

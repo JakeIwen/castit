@@ -1,8 +1,9 @@
 # Van TV browser extension
 
 Cast YouTube videos and their playback position to the [receiver](../receiver/README.md),
-or control playback from the toolbar-opened sidebar. Requires a reachable receiver with
+or control playback from the toolbar-opened side panel. Requires a reachable receiver with
 `/api/status`, `/api/cast` and `/api/control`; no YouTube pairing or account is used.
+Brave is the only maintained and tested target. Chrome uses the same build.
 
 ## Configure and build
 
@@ -17,72 +18,45 @@ Edit `senders` in `../local.json`:
 - `receiverUrls`: non-empty array of HTTP(S) receiver base URLs, primary first.
   Additional URLs are read-failure fallbacks. Omit credentials, query strings
   and fragments; the receiver's status port is normally 8795.
-- `extensionId`: non-empty Firefox extension ID. Choose your own ID for a new
-  installation and keep it unchanged so later builds update the same add-on.
-  Not required for a Chromium build.
 - `chromiumPublicKey`: optional base64 DER SubjectPublicKeyInfo public key.
-  Leave it `null` to use Chromium's path-based ID; keep `dist/chromium/` at
-  the same absolute path when rebuilding. Set the key **before first load**
-  if you need the same ID across checkouts or machines. Use only a public
-  key, never the private key. Changing strategies or keys changes the ID.
-  The receiver already accepts extension-origin JSON requests from either
-  browser; it does not use either ID for authentication.
+  Leave it `null` to use Chromium's path-based ID; keep `dist/brave/` at the
+  same absolute path when rebuilding. Use the same public key if you need to
+  keep the ID across checkouts or machines. Set it before first load; changing
+  strategies or keys changes the ID. Never use a private key. The receiver
+  accepts either browser's extension origin and does not authenticate by ID.
 
 `local.json` is ignored by Git. To use another file, set `CASTIT_LOCAL_CONFIG`;
 relative paths resolve from this directory when building.
+
+## Install in Brave
 
 ```sh
 zsh build.zsh
 ```
 
-Requires Node.js and the macOS `/usr/bin/zip`; no npm packages are needed.
-The builder validates the config, generates `manifest.json` from
-`manifest.template.json`, and writes receiver addresses into `local-config.js`.
-Only the background page or worker needs these addresses. Outputs are:
-
-- `dist/van-tv.xpi`: unsigned installable archive.
-- `dist/extension/`: unpacked extension for temporary development loads.
-
-These Firefox outputs contain your local addresses and Firefox extension ID. `dist/` is ignored
-by Git; review those values before sharing a build. Bump the version in
-`manifest.template.json` for each published update.
-
-## Install in Firefox Developer Edition
-
-1. In `about:config`, set `xpinstall.signatures.required` to `false`.
-   This allows unsigned extensions generally; install only add-ons you trust.
-   Release Firefox does not support this installation route.
-2. On macOS, open the install prompt:
-
-   ```sh
-   open -a "Firefox Developer Edition" dist/van-tv.xpi
-   ```
-
-   Alternatively, use `about:addons` → gear menu → **Install Add-on From File…**.
-   Accept the permissions and optionally pin Van TV to the toolbar.
-3. Reload already-open YouTube tabs after installing or updating.
-
-The preference and confirmation dialogs have no supported Firefox CLI.
-Rebuild and install the XPI again after source or configuration changes.
-
-## Install in Brave (Chromium MV3)
-
-From this directory, run `zsh build.zsh --chromium`. The Mac build uses
-`/usr/bin/sips` to render the shared SVG as a Chromium-compatible PNG. It
-prints the absolute path to `dist/chromium/`; this ignored directory contains
-local receiver addresses. It does not replace either Firefox output.
+The default is `brave`; `zsh build.zsh brave` is equivalent. The Mac build
+requires Node.js and `/usr/bin/sips` to render the shared SVG icon as a PNG;
+no npm packages are needed. It merges `manifest.base.json` with the Brave
+fragment and adds the receiver URLs to `local-config.js`. The printed absolute
+path points to `dist/brave/`, an ignored directory containing local receiver
+addresses. Review those before sharing any build. Set the release version in
+`manifest.base.json`.
 
 1. In Brave (Chromium 123 or newer), open `brave://extensions` and enable
-   **Developer mode**.
+   **Developer mode**. The worker uses the side panel API and Promise-based
+   `contextMenus.removeAll`.
 2. Click **Load unpacked** and select the printed directory. Pin **Van TV**
-   from the Extensions menu, and reload any open YouTube tabs.
+   from the Extensions menu, and reload any open YouTube tabs. If the current
+   installation points to a different directory, load the printed one rather
+   than reloading the old directory. Without a public key, this changes the
+   extension ID and you may need to pin Van TV and set its shortcuts again.
 3. After each rebuild, click **Reload** on the extension card, then reload
    YouTube. Check **Errors** on the card or inspect its service worker if needed.
 
 The toolbar action opens the side panel; Brave owns the panel close control.
 At `brave://extensions/shortcuts` you can assign **Open the Van TV remote**;
 it opens the panel in the active window and does not toggle it. **Alt+Shift+V**
-casts the active YouTube tab if the shortcut is available. F16 is Firefox-only.
+casts the active YouTube tab if the shortcut is available.
 Brave's context menu casts now; use **Queue** in the remote to queue the active
 video since Chromium does not report Shift-click on this menu.
 
@@ -93,7 +67,7 @@ storage permission is needed.
 
 ## Optional watch history
 
-`zsh push-youtube-cookies.zsh` uses a signed-in Brave profile by default.
+`zsh ../cookies/push-youtube-cookies.zsh` uses a signed-in Brave profile by default.
 For Firefox, pass `--browser firefox`. For Brave, optionally add
 `--profile 'Profile 1'` (the profile folder name or path from `brave://version`).
 Without `--profile`, the exporter proceeds only if exactly one Brave profile
@@ -107,29 +81,17 @@ Add `--output <file>` for a local-only check (owner-only; delete it after use).
 The default installs on the configured receiver; `--remove` disables watch
 history by removing that file, regardless of the browser used to create it.
 
-## Temporary development load (Firefox)
-
-Build first, then open `about:debugging#/runtime/this-firefox`, choose
-**Load Temporary Add-on…**, and select `dist/extension/manifest.json`.
-No signature preference change is needed; this install lasts until Firefox exits.
-After edits, rebuild, click **Reload** for the extension, then reload YouTube.
-**Inspect** opens the background console.
-
 ## Controls
 
 - The YouTube player's **Van TV** button casts the current playhead. Local
   playback pauses only after the receiver accepts the request. Green feedback
   means accepted, not that receiver playback has started; errors appear on hover.
-- In Firefox, right-click a YouTube video link or watch-page background for
-  **Van TV: Cast Now (Shift: Add to Queue)**. A plain click casts now, replacing
-  playback and preserving a link's timestamp or the page's playhead; page
-  playback pauses after acceptance. **Shift-click** adds to the queue instead:
-  it inserts next from the beginning and leaves the tab playing, and starts
-  immediately when the receiver is idle or stopped. Both open the sidebar.
-  It is the extension's only item in each context, so Firefox shows it at the
-  top level instead of in a submenu. **Save** in the sidebar's bottom row saves
-  the open tab's video without interrupting playback. The queue and played history
-  persist across Stop and restarts; they never start by themselves.
+- In Brave, right-click a YouTube video link or watch-page background and
+  select **Van TV: Cast Now**. A link's timestamp or the page's playhead is
+  preserved; page playback pauses after acceptance. **Queue** in the remote adds
+  the active video, and **Save** saves the open tab's video without interrupting
+  playback. The queue and played history persist across Stop and restarts;
+  they never start by themselves.
 - Cast and queue requests include a title when one is available, so updated receivers
   show it while the stream loads. Player/tab casts prefer the watch page's title,
   falling back to the tab title without YouTube's suffix or notification count;
@@ -144,7 +106,7 @@ After edits, rebuild, click **Reload** for the extension, then reload YouTube.
   receivers get an explicit update message instead of invented diagnostics.
 - The sidebar's title opens the video on YouTube; under it, the channel's avatar,
   name, verified badge and subscriber count link to the channel.
-  In Firefox the toolbar button toggles the full-height sidebar; in Brave it opens the side panel. The queue uses the remaining height
+  The toolbar button opens the side panel. The queue uses the remaining height
   and scrolls only when its entries do not fit. Routine polling updates changed
   values without flashing the activity indicator or rebuilding unchanged rows.
 - The sidebar shows state, title and a scrubber. Drag or use arrow keys
@@ -176,11 +138,6 @@ After edits, rebuild, click **Reload** for the extension, then reload YouTube.
   **Info** also shows the current source: saved copy, disk cache or YouTube.
   The Mac CLI has `vantv download [youtube-url|id]` (default: loaded video) and
   `vantv saved` (list by channel).
-- Automatic closing on non-YouTube tab navigation is not available in Firefox
-  Developer Edition 160: [`sidebarAction.close()` requires a user action](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sidebarAction/close),
-  and the [160 API schema](https://github.com/mozilla-firefox/firefox/blob/FIREFOX_160_0b1_RELEASE/browser/components/extensions/schemas/sidebar_action.json)
-  enforces `requireUserInput` for close/open/toggle. Tab events are not such
-  handlers. The toolbar button still closes the sidebar directly from its click.
 - **CC** toggles the receiver's saved subtitles live, including while idle.
   English is the default language; uploaded captions take priority over automatic
   captions. Hover CC for language, loading, missing-track and failure status. Change language
@@ -254,9 +211,10 @@ network, not the public internet.
 ## Files and tests
 
 `build/generate-config.mjs` owns config validation and generation; root `config.js`
-owns extension-wide YouTube patterns, messages and controls. `background/page.html`
-and `background/worker.mjs` load the generated root `local-config.js` before
-`background/main.mjs`.
+owns extension-wide YouTube patterns, messages and controls. Each target’s
+`platforms/` subdirectory holds its manifest fragment and background entry point.
+The build overlays that entry point into `background/` so it can load the generated
+root `local-config.js` before `background/main.mjs`.
 `background/receiver-client.mjs` owns HTTP, `background/video-details.mjs` owns
 YouTube channel lookups, `background/tab-casting.mjs` handles playhead handoff and
 tab queuing, and `background/actions.mjs` handles messages, menus and shortcuts.
@@ -286,7 +244,37 @@ Tests need no private `local.json` or running receiver. Packaging tests set
 `CASTIT_LOCAL_CONFIG` themselves and build in temporary checkouts; HTTP tests
 use loopback servers. They cover menu titles/order, history decoding, move
 validation/message routing, combined list models, working state and reorder math.
-For Firefox acceptance, check the player button across YouTube navigation,
-playhead handoff, popup controls, history anchoring, drag/autoscroll/Escape,
-Alt+Arrow reordering, modified/middle-click links, keyboard shortcut, read
-failover and unreachable-receiver errors on your network.
+For a browser smoke check in Brave, try the player button across YouTube
+navigation, playhead handoff, side-panel controls, queue dragging and keyboard
+shortcuts, and verify the remote reports an unreachable receiver.
+
+## Firefox (unmaintained, untested, best effort)
+
+Set `senders.firefoxExtensionId` in `../local.json` to a non-empty Gecko add-on ID.
+Keep the installed ID unchanged to update an existing add-on. If you already
+have a Gecko add-on ID in your config, put that same value in this field.
+
+```sh
+zsh build.zsh firefox
+```
+
+Requires Node.js and `/usr/bin/zip`. The build prints the path to the unsigned
+`dist/firefox/van-tv.xpi` and also writes `dist/firefox/unpacked/`. Both include
+your local receiver addresses and add-on ID, and neither replaces `dist/brave/`.
+
+- For a temporary load, open `about:debugging#/runtime/this-firefox`, choose
+  **Load Temporary Add-on…**, and select `dist/firefox/unpacked/manifest.json`.
+  The install lasts until Firefox exits. Reload the extension and any open
+  YouTube tabs after rebuilding.
+- For an unsigned install in Firefox Developer Edition, set
+  `xpinstall.signatures.required` to `false` in `about:config`, then run
+  `open -a "Firefox Developer Edition" dist/firefox/van-tv.xpi`. You can also
+  run `npm run depf` from `youtube/` to build and open the confirmation prompt.
+  Accept the confirmation and reload YouTube. Disabling the signature
+  requirement allows unsigned extensions generally; install only add-ons you
+  trust. Release Firefox does not support this install route.
+
+In Firefox, the toolbar button and F16 toggle the sidebar. The context menu’s
+**Van TV: Cast Now (Shift: Add to Queue)** casts normally or queues on Shift-click;
+both open the sidebar. The sidebar does not close automatically when leaving
+YouTube because [`sidebarAction.close()` requires a user action](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/sidebarAction/close).

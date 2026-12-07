@@ -60,7 +60,7 @@ cp ../local.example.json ../local.json
   configured unit; a failed fallback prevents competing playback.
 
 The `senders` section is used by [the shell sender](../vantv.zsh) and
-[Firefox extension](../firefox/). The receiver validates only `receiver`.
+[browser extension](../extension/). The receiver validates only `receiver`.
 Missing or invalid configuration fails startup with the affected key named.
 `src/config/local-config.mjs` loads `CASTIT_LOCAL_CONFIG`, or `local.json` beside
 `src/` in a deployed release. To run from this source directory:
@@ -267,7 +267,7 @@ its resolver children. Starting another player later does not stop this one.
   new video (using the short cache); a permission change never reloads an ongoing
   video. Explicit selections, including manual 1080p, always remain honored. Auto
   is not adaptive streaming.
-  Choose quality on the status page, in the Firefox popup, or with
+  Choose quality on the status page, in the extension remote, or with
   `vantv quality [auto|1080|720|480|360]`. Changes save while idle and across restarts.
   During playback they reload at the current position, keeping pause, volume,
   speed, subtitles, queues and played history. There is a short playback interruption.
@@ -281,7 +281,7 @@ its resolver children. Starting another player later does not stop this one.
   `{"action":"subtitles","language":"es"}`. Default: off, English (`en`).
   Uploaded captions are preferred, then YouTube automatic captions in that exact
   language. The receiver requests one language and chooses VTT, srv3, ASS or SRT.
-  CC on the status page and Firefox popup toggles live; the page also accepts a
+  CC on the status page and extension remote toggles live; the page also accepts a
   language. From the Mac use `vantv subs`, `vantv subs on`, `vantv subs off`, or
   `vantv subs es`. Large white text, a black border/shadow and bottom placement
   are defined by `subtitleStyle` in receiver-config, scaled to the display.
@@ -293,7 +293,7 @@ its resolver children. Starting another player later does not stop this one.
   toggle CC off/on to retry. Prefetch follows the setting too.
 - The installed `yt-cast-receiver` 2.1.0 library exposes no subtitle/caption
   event or control, so the YouTube phone app's own CC button cannot change this
-  setting. Use the receiver page, Firefox popup or CLI, including for phone casts.
+  setting. Use the receiver page, extension remote or CLI, including for phone casts.
 - Speed, volume, quality, subtitles and A/V offset apply live, can be set while idle, and are saved
   in `settings.json` across sessions and restarts.
 - `POST /api/queue`: the cast queue, for senders without a phone session.
@@ -362,9 +362,9 @@ older pending attempt, without interrupting the active one.
 On the Mac, sign in to YouTube in Firefox or Brave, then run from this directory:
 
 ```sh
-zsh ../firefox/push-youtube-cookies.zsh                      # Brave (default)
-zsh ../firefox/push-youtube-cookies.zsh --browser firefox    # Firefox
-zsh ../firefox/push-youtube-cookies.zsh --remove            # disable history
+zsh ../cookies/push-youtube-cookies.zsh                      # Brave (default)
+zsh ../cookies/push-youtube-cookies.zsh --browser firefox    # Firefox
+zsh ../cookies/push-youtube-cookies.zsh --remove            # disable history
 ```
 
 The exporter installs only Google/YouTube cookies in a mode-600

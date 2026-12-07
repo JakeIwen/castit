@@ -4,7 +4,7 @@ Self-hosted cast receivers for a Raspberry Pi and the senders that drive them.
 
 | Folder | What it is |
 |---|---|
-| [`youtube/`](youtube/README.md) | Van TV: an ad-free YouTube cast receiver (mpv on the Pi), a Firefox and Chromium (Brave) extension and a `vantv` CLI |
+| [`youtube/`](youtube/README.md) | Van TV: an ad-free YouTube cast receiver (mpv on the Pi), a Brave extension and a `vantv` CLI |
 
 ## Setup
 

@@ -35,8 +35,8 @@ keep IP addresses, extension IDs, cookies and other private details out.
 | DIAL port 8794, status/API port 8795, `/api/status`, `/api/control`, `/api/cast`, `/api/queue` | the extension, `vantv.zsh`, and the Pi shell's `vantv_*` functions (in `JakeIwen/scripts` `pi/.bashrc`) that route BTT media buttons |
 | `/api/library` and `receiver.videoStore` | saved-video senders; `youtube/receiver/src/video-store/video-store.mjs` owns the mounted store, with no fixed proxy port |
 | the store's folder name `van-tv` at the root of the EXFAT512 drive | the Pi's daily EXFAT snapshot excludes `/van-tv/` (`JakeIwen/scripts` `pi/scripts/backup/exfat_snapshot.sh`); renaming or moving the store needs that exclusion changed too, or videos land in the hdd1tb snapshots |
-| extension ID from `senders.extensionId` | installed Firefox add-on; changing it installs a separate add-on |
-| `youtube/firefox/dist/chromium/`, optional `senders.chromiumPublicKey` | installed unpacked Chromium extension; keep the install path fixed if no key is set, or keep the same public key to retain the ID across paths; the receiver does not pin either browser ID |
+| extension ID from `senders.firefoxExtensionId` | installed Firefox add-on; changing it installs a separate add-on |
+| `youtube/extension/dist/brave/`, optional `senders.chromiumPublicKey` | installed unpacked Brave extension; keep the install path fixed if no key is set, or keep the same public key to retain the ID across paths; the receiver does not pin either browser ID |
 | `youtube/vantv.zsh` | the Mac `vantv` alias in `~/.zshrc` |
 | an `mpv` process exists only while a video is loaded or playing | the Pi's labwc idle-blanking hook `~/.config/labwc/blank-when-idle.sh` (source in `JakeIwen/scripts` `pi/configs/labwc/`, installed by `pi/sync_scripts.sh`), which holds the screen on while `pgrep -x mpv` matches |
 
@@ -94,16 +94,17 @@ keep IP addresses, extension IDs, cookies and other private details out.
   Receiver tests mirror the feature folders; playback fixtures live beside
   playback tests. `deploy.sh` (Mac) stages a release and `controller.sh`
   (Pi) installs it.
-- `youtube/firefox/`: `push-youtube-cookies.zsh` runs on the Mac to install
-  receiver watch-history cookies from Firefox or Brave (default, via yt-dlp in
-  `brave-cookie-snapshot.py`). `build/generate-config.mjs` exports `readLocalConfig`
-  and `senderConfig`, the shared sender reader/validator for the extension and
-  iOS Shortcut; its CLI generates the manifest (from `manifest.template.json`) and root
-  `local-config.js`; `build.zsh` writes folder-preserving `dist/van-tv.xpi`
-  and unpacked `dist/extension/` for Firefox, or `dist/chromium/` for Brave
-  with `--chromium`. Root `config.js` owns extension-wide vocabulary.
-  `background/page.html` (Firefox) and `background/worker.mjs` (Chromium) load
-  local config before shared `background/main.mjs`; `background/receiver-client.mjs` owns HTTP,
+- `youtube/extension/`: Brave is the only maintained and tested target;
+  Firefox is unmaintained, untested, and kept buildable on a best-effort basis.
+  `build/generate-config.mjs` exports `readLocalConfig` and `senderConfig`, the
+  shared sender reader/validator for the extension and iOS Shortcut. Its CLI
+  generates the manifest from `manifest.base.json` and the target fragment under
+  `platforms/`, and writes root `local-config.js`. `build.zsh` writes `dist/brave/`
+  by default, or `dist/firefox/van-tv.xpi` and `dist/firefox/unpacked/` for Firefox.
+  Root `config.js` owns extension-wide vocabulary. `platforms/brave/background/worker.mjs`
+  and `platforms/firefox/background/page.html` overlay `background/` at build time
+  and load local config before shared `background/main.mjs`.
+  `background/receiver-client.mjs` owns HTTP,
   `background/video-details.mjs` channel name, avatar and subscriber
   lookups, `background/tab-casting.mjs` playhead handoff, and
   `background/actions.mjs` messages, menus and shortcuts.
@@ -134,6 +135,9 @@ keep IP addresses, extension IDs, cookies and other private details out.
   `theme/tokens.css` owns
   shared design tokens. `tests/` mirrors the feature folders, with the
   receiver fixture beside its background tests.
+- `youtube/cookies/`: `push-youtube-cookies.zsh` runs on the Mac to install
+  receiver watch-history cookies from Brave (default, via yt-dlp in
+  `brave-cookie-snapshot.py`) or Firefox.
 - `youtube/ios-shortcut/`: `build.zsh` generates and signs one dialog-free
   share-sheet Shortcut per command (`dist/Van TV Cast.shortcut`,
   `dist/Van TV Queue.shortcut`); `workflow.mjs` owns the commands and the
