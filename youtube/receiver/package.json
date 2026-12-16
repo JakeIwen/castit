@@ -7,8 +7,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "start": "node src/index.mjs",
-    "test": "CASTIT_LOCAL_CONFIG=../local.example.json node --test 'tests/**/*.test.mjs'",
+    "start": "bash patch-dependencies.sh && node src/index.mjs",
+    "test": "bash patch-dependencies.sh && CASTIT_LOCAL_CONFIG=../local.example.json node --test 'tests/**/*.test.mjs'",
     "depb": "npm --prefix .. run depb",
     "depf": "npm --prefix .. run depf",
     "depr": "npm --prefix .. run depr",

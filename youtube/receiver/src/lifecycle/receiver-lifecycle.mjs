@@ -6,7 +6,7 @@ import { listenStatus } from '../http/status-server.mjs';
 import { PlayerStatus } from '../playback/player.mjs';
 import { createPlayerControls, createQueueControls } from '../controls/player-controls.mjs';
 import { WatchHistory } from '../history/watch-history.mjs';
-import { StartupBackoff, describeStartupError } from './startup-failure.mjs';
+import { StartupBackoff, StartupTimeoutError, describeStartupError } from './startup-failure.mjs';
 
 const STARTUP_TIMEOUT_MS = 60_000;
 
@@ -62,12 +62,14 @@ export async function runReceiver({ receiver, player, store, log = console,
   });
   try {
     await store.initialize();
+    await startupBackoff.wait({ log });
+    if (stopping) return;
     await player.initialize();
     watchHistory.start(player);
     const controls = createPlayerControls(player);
     const queueControls = createQueueControls(player, { log });
     const cast = async (videoId, position, title) => {
-      if (receiver.status !== Constants.STATUSES.RUNNING) throw new Error('Receiver not running');
+      if (stopping || receiver.status !== Constants.STATUSES.RUNNING) throw new Error('Receiver not running');
       const video = { id: videoId, title, client: Constants.CLIENTS.YT };
       void player.play(video, position).catch(() => log.warn('Direct cast failed'));
       if (!title) void player.resolveVideoTitle(video);
@@ -80,17 +82,19 @@ export async function runReceiver({ receiver, player, store, log = console,
       queue: (action, fields) => queueControls[action](fields) });
     let startup;
     const timeout = new Promise((_resolve, reject) => {
-      startup = setTimeout(() => reject(new Error('Receiver startup timeout')), STARTUP_TIMEOUT_MS);
+      startup = setTimeout(() => reject(new StartupTimeoutError()), STARTUP_TIMEOUT_MS);
     });
     try { await Promise.race([receiver.start(), timeout]); } finally { clearTimeout(startup); }
-    if (!stopping) pairing.start();
+    if (stopping) return;
+    pairing.start();
     await startupBackoff.succeeded();
     log.info(`Van TV ready; status port ${config.statusPort}, DIAL port ${config.dialPort}`);
   } catch (error) {
     if (stopping) return;
-    const delay = await startupBackoff.failed();
-    log.error(`Receiver startup failed: ${describeStartupError(error)}; exiting in ${Math.round(delay / 1000)} s`);
-    await startupBackoff.sleep(delay);
+    // Unhealthy at once; the count is saved before stop() can exit the process.
+    stopping = true;
+    log.error(`Receiver startup failed: ${describeStartupError(error)}`);
+    await startupBackoff.failed();
     await stop(1);
   }
 }

@@ -2,8 +2,11 @@
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 shopt -s nullglob
+patches=("$here"/patches/*.patch)
+# While any dependency needs a patch, a missing patch file is a broken checkout, not a no-op.
+(( ${#patches[@]} )) || { echo "No patches found in $here/patches" >&2; exit 1; }
 
-for patch_file in "$here"/patches/*.patch; do
+for patch_file in "${patches[@]}"; do
   filename=${patch_file##*/}
   spec=${filename%.patch}
   if [[ "$spec" != ?*+?* ]]; then

@@ -40,6 +40,10 @@ status() {
   ss -ltnp "sport = :$dial_port" | grep -q "pid=$pid,"
 }
 
+# An operator start or a new release should not inherit the receiver's
+# startup backoff (up to 5 min) from earlier failed starts.
+clear_startup_backoff() { rm -f -- "$state/startupFailures.json"; }
+
 wait_healthy() {
   local attempt
   for attempt in $(seq 1 45); do
@@ -101,6 +105,7 @@ install_release() {
   # install must not follow an old unit symlink into a user-writable checkout.
   sudo install -o root -g root -m 0644 "$release/$unit" "$live_unit"
   sudo systemctl daemon-reload
+  clear_startup_backoff
   sudo systemctl enable --now "$unit"
   sudo systemctl restart "$unit"
   if ! wait_healthy; then
@@ -129,9 +134,9 @@ case "$verb" in
   install) install_release ;;
   status) status ;;
   update-ytdlp) update_ytdlp ;;
-  start) assert_unit; sudo systemctl enable --now "$unit"; wait_healthy ;;
+  start) assert_unit; clear_startup_backoff; sudo systemctl enable --now "$unit"; wait_healthy ;;
   stop) assert_unit; sudo systemctl disable --now "$unit" ;;
-  restart) assert_unit; sudo systemctl restart "$unit"; wait_healthy ;;
+  restart) assert_unit; clear_startup_backoff; sudo systemctl restart "$unit"; wait_healthy ;;
   verify)
     status
     old=$(systemctl show "$unit" -p MainPID --value)

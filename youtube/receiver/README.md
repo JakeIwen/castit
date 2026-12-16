@@ -70,6 +70,12 @@ npm ci
 CASTIT_LOCAL_CONFIG=../local.json npm start
 ```
 
+`npm start` and `npm test` first run `patch-dependencies.sh`, which applies
+`patches/` to `node_modules` (needs `patch`). yt-cast-receiver 2.1.0 lacks
+YouTube's December 2026 screen id secret, without which every lounge request
+gets a 403; running `node src/index.mjs` straight after `npm ci` uses the
+unpatched library. Drop the patch once an upstream release carries the change.
+
 `src/config/receiver-config.mjs` owns fixed ports, paths and playback tuning. Its video-output defaults and
 `src/playback/quality.mjs` format policy target Pi 4 hardware; re-measure for another device.
 OpenGL ES (`vo=gpu`, `gpu-context=x11egl`, `opengl-es=yes`) avoids the video
