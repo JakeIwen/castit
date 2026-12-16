@@ -134,7 +134,12 @@ case "$verb" in
   install) install_release ;;
   status) status ;;
   update-ytdlp) update_ytdlp ;;
-  start) assert_unit; clear_startup_backoff; sudo systemctl enable --now "$unit"; wait_healthy ;;
+  start)
+    assert_unit; clear_startup_backoff; sudo systemctl enable --now "$unit"
+    # An active receiver may be sleeping out a startup backoff; restart it, but never a healthy one.
+    status >/dev/null 2>&1 || sudo systemctl restart "$unit"
+    wait_healthy
+    ;;
   stop) assert_unit; sudo systemctl disable --now "$unit" ;;
   restart) assert_unit; clear_startup_backoff; sudo systemctl restart "$unit"; wait_healthy ;;
   verify)
