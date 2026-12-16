@@ -5,6 +5,7 @@ set -eu -o pipefail
 root=${0:A:h}
 cd "$root/youtube/receiver"
 npm ci --no-audit --no-fund --silent
+./patch-dependencies.sh
 npm test
 cd "$root/youtube/extension"
 node --test 'tests/**/*.test.mjs'

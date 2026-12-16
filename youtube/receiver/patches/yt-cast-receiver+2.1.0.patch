@@ -1,0 +1,140 @@
+--- a/dist/lib/Constants.js
++++ b/dist/lib/Constants.js
+@@ -4,7 +4,7 @@
+  */
+ export const URLS = {
+     YOUTUBE_BASE: YOUTUBE_BASE_URL,
+-    GENERATE_SCREEN_ID: `${YOUTUBE_BASE_URL}/api/lounge/pairing/generate_screen_id`,
++    GENERATE_SCREEN_ID: `${YOUTUBE_BASE_URL}/api/lounge/pairing/generate_screen_id?enable_screen_id_secret_generation=true`,
+     GET_LOUNGE_TOKEN_BATCH: `${YOUTUBE_BASE_URL}/api/lounge/pairing/get_lounge_token_batch`,
+     REGISTER_PAIRING_CODE: `${YOUTUBE_BASE_URL}/api/lounge/pairing/register_pairing_code`,
+     GET_PAIRING_CODE: `${YOUTUBE_BASE_URL}/api/lounge/pairing/get_pairing_code?ctx=pair`,
+--- a/dist/lib/app/BindParams.js
++++ b/dist/lib/app/BindParams.js
+@@ -61,7 +61,14 @@
+         this.RID = __classPrivateFieldGet(this, _BindParams_instances, "m", _BindParams_generateRID).call(this);
+         this.AID = 3;
+     }
++    get screenIdSecretParams() {
++        return this.screenIdSecret ? {
++            screenIdSecret: this.screenIdSecret,
++            enforce_screen_id_secret_validation: 'true'
++        } : {};
++    }
+     updateWithMdxContext(context) {
++        this.screenIdSecret = context.screenIdSecret;
+         if (context.deviceId) {
+             this.id = context.deviceId;
+         }
+@@ -170,7 +177,12 @@
+                 break;
+             default:
+         }
+-        return params ? queryString.stringify(params) : '';
++        if (!params) {
++            return '';
++        }
++        const query = queryString.stringify(params);
++        const secretParams = new URLSearchParams(this.screenIdSecretParams).toString();
++        return secretParams ? `${query}&${secretParams}` : query;
+     }
+ }
+ _BindParams_instances = new WeakSet(), _BindParams_generateZX = function _BindParams_generateZX() {
+--- a/dist/lib/app/PairingCodeRequestService.js
++++ b/dist/lib/app/PairingCodeRequestService.js
+@@ -99,13 +99,17 @@
+         __classPrivateFieldGet(this, _PairingCodeRequestService_instances, "m", _PairingCodeRequestService_startRefreshTimer).call(this, REFRESH_INTERVAL_SHORT);
+         return;
+     }
++    const bindParams = __classPrivateFieldGet(this, _PairingCodeRequestService_bindParams, "f");
++    const screenId = __classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").id;
+     const params = new URLSearchParams({
+         'access_type': 'permanent',
+         'app': __classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").app,
+         'lounge_token': __classPrivateFieldGet(this, _PairingCodeRequestService_bindParams, "f").loungeIdToken,
+-        'screen_id': __classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").id,
++        'screen_id': screenId,
+         'screen_name': __classPrivateFieldGet(this, _PairingCodeRequestService_screen, "f").name,
+-        'device_id': __classPrivateFieldGet(this, _PairingCodeRequestService_bindParams, "f").id
++        'device_id': bindParams.id,
++        ...bindParams.screenIdSecretParams,
++        ...(bindParams.screenIdSecret ? { screenId } : {})
+     });
+     const url = URLS.GET_PAIRING_CODE;
+     let response;
+--- a/dist/lib/app/Session.js
++++ b/dist/lib/app/Session.js
+@@ -99,11 +99,12 @@
+         let isScreenIdFromDataStore = false;
+         if (!isRefreshing && !__classPrivateFieldGet(this, _Session_screen, "f").id && __classPrivateFieldGet(this, _Session_dataStore, "f")) {
+             const storedMdxContext = await __classPrivateFieldGet(this, _Session_dataStore, "f").get(mdxContextStorageKey);
+-            __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Configuring session with stored MDX context:`, storedMdxContext);
++            __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Configuring session with stored MDX context.`);
+             if (storedMdxContext) {
+                 __classPrivateFieldGet(this, _Session_bindParams, "f").updateWithMdxContext(storedMdxContext);
+             }
+-            if (storedMdxContext?.screenId) {
++            // YouTube rejects legacy screen identities that have no secret; keep the device ID, replace the screen.
++            if (storedMdxContext?.screenId && typeof storedMdxContext.screenIdSecret === 'string' && storedMdxContext.screenIdSecret) {
+                 __classPrivateFieldGet(this, _Session_screen, "f").id = storedMdxContext.screenId;
+                 isScreenIdFromDataStore = true;
+             }
+@@ -212,7 +213,7 @@
+         else if (__classPrivateFieldGet(this, _Session_dataStore, "f")) {
+             // Session started successfully - store MDX context.
+             const mdxContext = __classPrivateFieldGet(this, _Session_instances, "a", _Session_mdxContext_get);
+-            __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Saving MDX context to data store:`, mdxContext);
++            __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Saving MDX context to data store.`);
+             __classPrivateFieldGet(this, _Session_dataStore, "f").set(mdxContextStorageKey, mdxContext)
+                 .catch((error) => __classPrivateFieldGet(this, _Session_logger, "f").error('[yt-cast-receiver] Caught error saving MDX context:', error));
+             ;
+@@ -280,7 +281,8 @@
+             'pairing_code': code,
+             'screen_id': __classPrivateFieldGet(this, _Session_screen, "f").id,
+             'screen_name': __classPrivateFieldGet(this, _Session_screen, "f").name,
+-            'device_id': __classPrivateFieldGet(this, _Session_bindParams, "f").id
++            'device_id': __classPrivateFieldGet(this, _Session_bindParams, "f").id,
++            ...__classPrivateFieldGet(this, _Session_bindParams, "f").screenIdSecretParams
+         });
+         const url = URLS.REGISTER_PAIRING_CODE;
+         let response;
+@@ -408,7 +410,18 @@
+         throw new ConnectionError(`(${__classPrivateFieldGet(this, _Session_client, "f").name}) Connection error in generating screen Id`, url, error);
+     }
+     try {
+-        const screenId = await response.text();
++        const text = await response.text();
++        let identity;
++        try {
++            identity = JSON.parse(text);
++        }
++        catch (_error) {
++            // Older responses contain the plain screen ID, not JSON.
++        }
++        const hasSecret = typeof identity?.screenId === 'string' && identity.screenId &&
++            typeof identity.screenIdSecret === 'string' && identity.screenIdSecret;
++        const screenId = hasSecret ? identity.screenId : text;
++        __classPrivateFieldGet(this, _Session_bindParams, "f").screenIdSecret = hasSecret ? identity.screenIdSecret : undefined;
+         __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Obtained screen ID: ${screenId}`);
+         return screenId;
+     }
+@@ -435,6 +448,9 @@
+     }
+     try {
+         const token = (await response.json())?.screens?.[0];
++        if (!token?.loungeToken) {
++            throw new IncompleteAPIDataError('Missing data from lounge token response', ['loungeToken']);
++        }
+         __classPrivateFieldGet(this, _Session_logger, "f").debug(`[yt-cast-receiver] (${__classPrivateFieldGet(this, _Session_client, "f").name}) Obtained lounge token:`, token);
+         return token;
+     }
+@@ -529,7 +545,8 @@
+ }, _Session_mdxContext_get = function _Session_mdxContext_get() {
+     return {
+         deviceId: __classPrivateFieldGet(this, _Session_bindParams, "f").id,
+-        screenId: __classPrivateFieldGet(this, _Session_screen, "f").id
++        screenId: __classPrivateFieldGet(this, _Session_screen, "f").id,
++        screenIdSecret: __classPrivateFieldGet(this, _Session_bindParams, "f").screenIdSecret
+     };
+ };
+ export default Session;

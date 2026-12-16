@@ -61,7 +61,7 @@ prepare() {
   /usr/bin/node -e 'if(Number(process.versions.node.split(".")[0])<20)process.exit(1)'
   /usr/bin/node --input-type=module -e 'await import(process.argv[1])' "$here/src/config/receiver-config.mjs"
   local executable
-  for executable in npm /usr/bin/mpv /usr/bin/wlopm /usr/bin/dbus-send curl /usr/bin/python3; do
+  for executable in npm patch /usr/bin/mpv /usr/bin/wlopm /usr/bin/dbus-send curl /usr/bin/python3; do
     command -v "$executable" >/dev/null || { echo "Missing prerequisite: $executable" >&2; return 1; }
   done
   if [[ $(config_value videoStore) != null ]]; then
@@ -85,8 +85,10 @@ install_release() {
   local release previous
   release=$(mktemp -d "$app/releases/release.XXXXXXXX")
   cp -R "$here/src" "$here/web" "$here/package.json" "$here/package-lock.json" \
+    "$here/patches" "$here/patch-dependencies.sh" \
     "$here/$unit" "$here/controller.sh" "$here/prune-releases.sh" "$here/README.md" "$here/local.json" "$release/"
   (cd "$release" && npm ci --omit=dev)
+  "$release/patch-dependencies.sh"
   update_ytdlp
   previous=''
   [[ ! -e "$app/current" || -L "$app/current" ]] || { echo 'current is not a symlink' >&2; return 1; }

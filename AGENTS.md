@@ -94,6 +94,7 @@ keep IP addresses, extension IDs, cookies and other private details out.
   Receiver tests mirror the feature folders; playback fixtures live beside
   playback tests. `deploy.sh` (Mac) stages a release and `controller.sh`
   (Pi) installs it.
+- `youtube/receiver/patches/` and `patch-dependencies.sh` add YouTube's screen ID secret support after npm installs; remove the patch when `yt-cast-receiver` ships the fix.
 - `youtube/extension/`: Brave is the only maintained and tested target;
   Firefox is unmaintained, untested, and kept buildable on a best-effort basis.
   `build/generate-config.mjs` exports `readLocalConfig` and `senderConfig`, the
