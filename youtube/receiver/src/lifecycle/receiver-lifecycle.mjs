@@ -6,9 +6,13 @@ import { listenStatus } from '../http/status-server.mjs';
 import { PlayerStatus } from '../playback/player.mjs';
 import { createPlayerControls, createQueueControls } from '../controls/player-controls.mjs';
 import { WatchHistory } from '../history/watch-history.mjs';
+import { StartupBackoff, describeStartupError } from './startup-failure.mjs';
+
+const STARTUP_TIMEOUT_MS = 60_000;
 
 export async function runReceiver({ receiver, player, store, log = console,
-  watchHistory = new WatchHistory({ log }), statusListener = listenStatus }) {
+  watchHistory = new WatchHistory({ log }), statusListener = listenStatus,
+  startupBackoff = new StartupBackoff(store) }) {
   const instance = randomUUID();
   const pairing = new PairingCodes(receiver.getPairingCodeRequestService(), { log });
   let stopping = false;
@@ -74,9 +78,19 @@ export async function runReceiver({ receiver, player, store, log = console,
         ?? Promise.resolve({ available: false, freeBytes: null, channels: [], downloads: [] }),
       control: (action, fields) => controls[action](fields),
       queue: (action, fields) => queueControls[action](fields) });
-    const startup = setTimeout(() => { log.error('Receiver startup timeout'); void stop(1); }, 60_000);
-    try { await receiver.start(); } finally { clearTimeout(startup); }
+    let startup;
+    const timeout = new Promise((_resolve, reject) => {
+      startup = setTimeout(() => reject(new Error('Receiver startup timeout')), STARTUP_TIMEOUT_MS);
+    });
+    try { await Promise.race([receiver.start(), timeout]); } finally { clearTimeout(startup); }
     if (!stopping) pairing.start();
+    await startupBackoff.succeeded();
     log.info(`Van TV ready; status port ${config.statusPort}, DIAL port ${config.dialPort}`);
-  } catch { log.error('Receiver startup failed'); await stop(1); }
+  } catch (error) {
+    if (stopping) return;
+    const delay = await startupBackoff.failed();
+    log.error(`Receiver startup failed: ${describeStartupError(error)}; exiting in ${Math.round(delay / 1000)} s`);
+    await startupBackoff.sleep(delay);
+    await stop(1);
+  }
 }
