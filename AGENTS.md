@@ -42,6 +42,27 @@ keep IP addresses, extension IDs, cookies and other private details out.
 | `youtube/vantv.zsh` | the Mac `vantv` alias in `~/.zshrc` |
 | an `mpv` process exists only while a video is loaded or playing | the Pi's labwc idle-blanking hook `~/.config/labwc/blank-when-idle.sh` (source in `JakeIwen/scripts` `pi/configs/labwc/`, installed by `pi/sync_scripts.sh`), which holds the screen on while `pgrep -x mpv` matches |
 
+## Offline behavior and its limit
+
+`yt-cast-receiver` has no cancellation boundary: its session retry chain,
+pairing timers and DIAL/SSDP teardown keep running after a failed or stopped
+lounge, so process exit is the only reliable way to end them. The receiver
+therefore starts the lounge once per process, gated by its own reachability
+probe, and exits (when the player is idle) after the library terminates or the
+watchdog sees sustained loss; the next process serves the API at once and
+retries the lounge in the background. So losing YouTube mid-session
+restarts the receiver process once.
+
+- Follow-up decided by Jacob (2026-12-22), not started: full continuity, with
+  the lounge in a replaceable child process behind a player IPC adapter, so
+  internet loss never restarts the API/player process.
+- Live-verified 2026-12-22 on the Pi with a transient drop-in
+  `/run/systemd/system/youtube-cast.service.d/castit-offline-test.conf`
+  (`IPAddressDeny=any`, `IPAddressAllow=` loopback, LAN and Tailscale ranges)
+  plus a `systemd-run --on-active` cleanup timer: one exit, API back in 5 s, a
+  saved video played, and the same process reconnected 16 s after the drop-in
+  was removed and systemd reloaded. That recipe is the way to repeat the test.
+
 ## Where things live
 
 - `youtube/receiver/src/`: `index.mjs` is the stable service entry.
