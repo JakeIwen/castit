@@ -38,12 +38,11 @@ async function startLocal({ player, store, watchHistory, statusListener,
   const controls = createPlayerControls(player);
   const queueControls = createQueueControls(player, { log });
   const cast = async (videoId, position, title) => {
-    if (signal.aborted) throw new Error('Receiver not running');
     const video = { id: videoId, title, client: Constants.CLIENTS.YT };
     void player.play(video, position).catch(() => log.warn('Direct cast failed'));
     if (!title) void player.resolveVideoTitle(video);
   };
-  return statusListener({ snapshot, pairing, cast,
+  return statusListener({ snapshot, pairing, cast, shutdownSignal: signal,
     refreshStorage: async () => { await player.videoStore?.refresh(); },
     library: () => player.videoStore?.list()
       ?? Promise.resolve({ available: false, freeBytes: null, channels: [], downloads: [] }),

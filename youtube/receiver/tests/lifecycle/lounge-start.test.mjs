@@ -123,7 +123,6 @@ test('A timed-out start cannot become ready when its library promise resolves la
   assert.deepEqual(f.store.writes, [1]);
   assert.equal(f.snapshot().ok, false);
   assert.equal(count(f.events, 'pairing.start'), 0);
-  await assert.rejects(f.cast(VIDEO.id, 0, 'title'), /Receiver not running/);
   assert.ok(f.logs.includes('Receiver startup failed: StartupTimeoutError: Receiver startup timeout'));
 });
 
@@ -163,4 +162,19 @@ test('The waiting safety timer rechecks idleness even if an event was missed', a
   await settleUntil(() => f.state() === STATE.CONNECTED);
   assert.equal(count(f.events, 'probe'), 2);
   assert.equal(count(f.events, 'start'), 1);
+});
+
+test('An in-flight retry no longer advertises the elapsed retryAt', async t => {
+  let polls = 0;
+  const f = loungeFixture(t, { probe: signal => {
+    if (++polls === 1) return UNREACHABLE;
+    return new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  } });
+  await settleUntil(() => f.snapshot()?.lounge.retryAt);
+  assert.equal(f.snapshot().lounge.retryAt, new Date(f.clock.now() + 5_000).toISOString());
+  await f.clock.fire(5_000);
+  await settleUntil(() => polls === 2);
+  const [code, status] = await f.http('/api/status');
+  assert.equal(code, 200);
+  assert.deepEqual(status.lounge, { state: STATE.OFFLINE, retryAt: null });
 });

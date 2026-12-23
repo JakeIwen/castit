@@ -63,7 +63,11 @@ export function loungeFixture(t, options = {}) {
       await options.start?.();
       receiver.status = Constants.STATUSES.RUNNING;
     },
-    stop: async () => { events.push('stop'); receiver.status = Constants.STATUSES.STOPPED; },
+    stop: async () => {
+      events.push('stop');
+      await options.stop?.();
+      receiver.status = Constants.STATUSES.STOPPED;
+    },
     getConnectedSenders: () => [], getPairingCodeRequestService: () => pairing });
   let api, base;
   const running = runReceiver({ receiver, player, store, signals, exit: code => exits.push(code),

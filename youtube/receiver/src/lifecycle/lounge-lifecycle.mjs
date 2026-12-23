@@ -64,6 +64,7 @@ export class LoungeLifecycle {
       const ms = startupRetryDelay(++misses);
       this.transition(LOUNGE_STATE.OFFLINE, ms);
       await this.sleepFor(ms);
+      this.transition(LOUNGE_STATE.OFFLINE);
     }
   }
 

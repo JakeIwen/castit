@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { createServer, get } from 'node:http';
+import { createServer, get, request } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createStatusServer, listenStatus } from '../../src/http/status-server.mjs';
 import { LOUNGE_STATE } from '../../src/lifecycle/lounge-state.mjs';
@@ -539,4 +539,29 @@ test('Required status bind failures still fail startup and close earlier require
   reservation.listen(port, '127.0.0.1');
   await once(reservation, 'listening');
   t.after(() => new Promise(resolve => reservation.close(resolve)));
+});
+
+test('Mutation dispatch rechecks shutdown when a POST body completes, not when its headers arrive', async t => {
+  const shutdown = new AbortController();
+  let calls = 0;
+  const server = await createStatusServer({ snapshot: () => healthySnapshot, pairing: {},
+    shutdownSignal: shutdown.signal, control: () => { calls++; return true; } });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => { server.close(resolve); server.closeAllConnections(); }));
+  const arrived = once(server, 'request');
+  const post = request(`http://127.0.0.1:${server.address().port}/api/control`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+  });
+  const response = once(post, 'response');
+  post.write('{"action":');
+  await arrived;
+  assert.equal(shutdown.signal.aborted, false);
+  shutdown.abort();
+  post.end('"next"}');
+  const [received] = await response;
+  let body = '';
+  for await (const chunk of received) body += chunk;
+  assert.deepEqual([received.statusCode, JSON.parse(body)], [503, { error: 'Receiver stopping' }]);
+  assert.equal(calls, 0);
 });

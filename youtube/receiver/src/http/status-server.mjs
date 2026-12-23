@@ -20,7 +20,12 @@ const QUEUE_ADD_MESSAGES = Object.freeze({ true: 'Added to the Van TV queue', fa
 // Web pages can't forge these origins, and a JSON body already forces a CORS
 // preflight this server never answers; the status page itself is same-origin.
 const EXTENSION_ORIGINS = ['moz-extension://', 'chrome-extension://'];
-const POST_ROUTES = ['/api/pairing', '/api/control', '/api/cast', '/api/queue'];
+const mutations = new Map([
+  ['/api/pairing', { handle: (_body, { pairing }) => [202, { requested: pairing.refresh() }] }],
+  ['/api/control', { handle: handleControl, invalid: 'Invalid control request' }],
+  ['/api/cast', { handle: handleCast, invalid: 'Invalid cast request' }],
+  ['/api/queue', { handle: handleQueue, invalid: 'Invalid queue request' }],
+]);
 const controlArguments = {
   download: { parse: downloadArguments, error: 'Download takes an optional video id' },
   delete_saved: { parse: deleteSavedArguments, error: 'Delete saved needs a video id' },
@@ -39,7 +44,7 @@ const assets = {
   '/status.css': ['status.css', 'text/css; charset=utf-8'],
 };
 
-export async function createStatusServer({ snapshot, pairing, control = async () => false,
+export async function createStatusServer({ snapshot, pairing, shutdownSignal, control = async () => false,
   queue = async () => false, refreshStorage = async () => {},
   library = async () => ({ available: false, freeBytes: null, channels: [], downloads: [] }),
   cast = async () => { throw new Error('Cast unavailable'); },
@@ -67,17 +72,12 @@ export async function createStatusServer({ snapshot, pairing, control = async ()
     } else if (request.method === 'GET' && url.pathname === '/api/library') {
       void library().then(value => json(200, value))
         .catch(() => json(503, { error: 'Video library unavailable' }));
-    } else if (request.method === 'POST' && POST_ROUTES.includes(url.pathname)) {
+    } else if (request.method === 'POST' && mutations.has(url.pathname)) {
       if (!trustedOrigin(request.headers.origin, url.origin) || request.headers['content-type'] !== 'application/json') {
         json(403, { error: 'Trusted-origin JSON required' }); return;
       }
-      if (url.pathname === '/api/pairing') {
-        request.resume();
-        json(202, { requested: pairing.refresh() });
-      } else {
-        const handler = { '/api/cast': handleCast, '/api/queue': handleQueue }[url.pathname] ?? handleControl;
-        void handler(request, { control, cast, queue }).then(([code, body]) => json(code, body));
-      }
+      void dispatchMutation(request, mutations.get(url.pathname), { pairing, control, cast, queue, shutdownSignal })
+        .then(([code, body]) => json(code, body));
     } else if (request.method === 'GET' && content.has(url.pathname)) {
       const asset = content.get(url.pathname);
       response.writeHead(200, { 'Content-Type': asset.type });
@@ -104,9 +104,20 @@ async function readJsonBody(request) {
   return parsed;
 }
 
-async function handleControl(request, { control }) {
+async function dispatchMutation(request, { handle, invalid }, actions) {
+  let body;
+  // Pairing does not use a body. Other requests may finish uploading only after shutdown starts.
+  if (!invalid) request.resume();
+  else {
+    try { body = await readJsonBody(request); }
+    catch (error) { return error instanceof RangeError ? [413, { error: error.message }] : [400, { error: invalid }]; }
+  }
+  if (actions.shutdownSignal?.aborted) return [503, { error: 'Receiver stopping' }];
+  return handle(body, actions);
+}
+
+async function handleControl(body, { control }) {
   try {
-    const body = await readJsonBody(request);
     const { action } = body;
     if (!CONTROL_ACTIONS.includes(action)) return [400, { error: 'Unknown action' }];
     const argumentsSpec = controlArguments[action];
@@ -128,9 +139,8 @@ function invalidLinkError(value) {
   return `Not a YouTube video link: "${preview}"`;
 }
 
-async function handleQueue(request, { queue }) {
+async function handleQueue(body, { queue }) {
   try {
-    const body = await readJsonBody(request);
     const { action } = body;
     if (!QUEUE_ACTIONS.includes(action)) return [400, { error: 'Unknown queue action' }];
     if (action === 'add' && body.title !== undefined && typeof body.title !== 'string') {
@@ -154,11 +164,7 @@ async function handleQueue(request, { queue }) {
 
 // Casting is accepted, not awaited: a load can take tens of seconds and the
 // sender watches /api/status for the outcome.
-async function handleCast(request, { cast }) {
-  let body;
-  try { body = await readJsonBody(request); } catch (error) {
-    return error instanceof RangeError ? [413, { error: error.message }] : [400, { error: 'Invalid cast request' }];
-  }
+async function handleCast(body, { cast }) {
   if (body.title !== undefined && typeof body.title !== 'string') return [400, { error: 'Title must be a string' }];
   const title = normalizeVideoTitle(body.title);
   if ((body.videoId !== undefined) === (body.url !== undefined)) {

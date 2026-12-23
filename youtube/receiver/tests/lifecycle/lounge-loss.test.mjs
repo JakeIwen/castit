@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { LOUNGE_STABLE_MS } from '../../src/lifecycle/lounge-lifecycle.mjs';
 import { STARTUP_FAILURE_KEY } from '../../src/lifecycle/startup-failure.mjs';
 import { LOUNGE_STATE as STATE } from '../../src/lifecycle/lounge-state.mjs';
-import { VIDEO, settleUntil, playerFixture } from '../playback/player-fixture.mjs';
+import { VIDEO, SECOND, settleUntil, playerFixture } from '../playback/player-fixture.mjs';
 import { loungeFixture, memoryStore, REACHABLE, REJECTED, UNREACHABLE } from './lounge-fixture.mjs';
 
 test('Three connected misses are required; success and HTTP rejection both reset misses', async t => {
@@ -112,5 +112,40 @@ for (const state of [STATE.BACKOFF, STATE.OFFLINE, STATE.WAITING, 'in-flight pro
     assert.equal(f.player.listenerCount('idle'), 0);
     assert.equal(probing, false);
     assert.ok(!f.events.includes('start'));
+  });
+}
+
+for (const [name, path, body] of [
+  ['queue add', '/api/queue', { action: 'add', videoId: SECOND.id, title: 'Late' }],
+  ['queue play', '/api/queue', { action: 'play' }],
+  ['control Next', '/api/control', { action: 'next' }],
+  ['cast', '/api/cast', { videoId: VIDEO.id, title: 'Late cast' }],
+  ['pairing', '/api/pairing', {}],
+]) {
+  test(`Watchdog shutdown rejects ${name} while receiver.stop is still pending`, async t => {
+    let probes = 0;
+    let releaseStop;
+    const holdStop = new Promise(resolve => { releaseStop = resolve; });
+    const f = loungeFixture(t, { probe: () => ++probes === 1 ? REACHABLE : UNREACHABLE, stop: () => holdStop });
+    try {
+      await settleUntil(() => f.state() === STATE.CONNECTED);
+      const queued = f.player.castQueue.add(VIDEO.id, 'Keep queued');
+      const queue = f.player.castQueue.snapshot();
+      for (let n = 0; n < 3; n++) await f.clock.fire(60_000);
+      await settleUntil(() => f.events.includes('stop'));
+      assert.deepEqual(f.exits, []);
+      const [code, status] = await f.http('/api/status');
+      assert.equal(code, 200);
+      assert.equal(status.ok, false);
+      assert.equal((await f.http('/health'))[0], 503);
+      assert.equal((await f.http('/api/library'))[0], 200);
+      assert.deepEqual(await f.http(path, name === 'queue play' ? { ...body, key: queued.key } : body),
+        [503, { error: 'Receiver stopping' }]);
+      assert.deepEqual(f.player.castQueue.snapshot(), queue);
+      assert.deepEqual(f.instances, []);
+      assert.equal(f.player.isIdle, true);
+    } finally { releaseStop(); }
+    await f.running;
+    assert.deepEqual(f.exits, [1]);
   });
 }

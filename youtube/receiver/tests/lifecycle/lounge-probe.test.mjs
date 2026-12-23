@@ -58,3 +58,15 @@ test('Connection failure and timeout are transport failures; shutdown aborts the
   assert.match(refused.cause, /ECONNREFUSED/);
   assert.ok(!refused.cause.includes('127.0.0.1'));
 });
+
+for (const [name, code] of [['DNS', 'ENOTFOUND'], ['TLS', 'DEPTH_ZERO_SELF_SIGNED_CERT']]) {
+  test(`${name} fetch failure is unreachable and exposes only its safe code`, async t => {
+    // Node fetch rejects with this wrapped transport cause. Stub it so DNS policy
+    // and the workstation trust store cannot turn these cases into network tests.
+    const cause = Object.assign(new Error('private transport detail'), { code });
+    const fetcher = t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('fetch failed', { cause }); });
+    const result = await probeLounge(new AbortController().signal, { url: 'https://offline-probe.invalid' });
+    assert.deepEqual(result, { result: RESULT.UNREACHABLE, cause: `Error (${code})` });
+    assert.equal(fetcher.mock.callCount(), 1);
+  });
+}
