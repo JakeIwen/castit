@@ -147,10 +147,9 @@ export class QueueList {
     if (this.jumpButton) setProperty(this.jumpButton, 'disabled', this.list.scrollTop >= this.endScrollTop() - 1);
   }
 
-  // The anchoring spacer pads the list's tail, so "the end" is where the last
-  // row's bottom meets the viewport's, not the scrollable maximum.
+  // Ignore the tail spacer and labels: the end is the last video row's bottom.
   endScrollTop() {
-    const last = this.list.lastElementChild;
+    const last = [...this.list.children].findLast(row => row.dataset.kind);
     if (!last) return 0;
     return Math.max(0, last.offsetTop + last.offsetHeight - this.list.clientHeight);
   }

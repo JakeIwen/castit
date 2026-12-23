@@ -95,6 +95,24 @@ test('anchor targets the current or first upcoming entry, not the history label'
   }
 });
 
+test('jump to end targets the last video rather than the empty-queue label', t => {
+  const { list, component } = fixture(t);
+  list.clientHeight = 80;
+  for (const value of [status([item(1), item(2)], item(4)), status([item(1), item(2)]),
+    status([item(1)], item(4), [item(2), item(3)])]) {
+    component.render(queueListModel(value));
+    const last = list.children.filter(row => row.dataset.kind).at(-1);
+    const expected = Math.max(0, last.offsetTop + last.offsetHeight - list.clientHeight);
+    list.scrollTop = 0;
+    list.events.scroll();
+    assert.equal(component.jumpButton.disabled, false);
+    component.jumpToEnd();
+    assert.equal(list.scrollTop, expected);
+    list.events.scroll();
+    assert.equal(component.jumpButton.disabled, true);
+  }
+});
+
 test('history play and busy controls retain their behavior', t => {
   const { list, actions, component } = fixture(t);
   component.render(queueListModel(status([item(1)], item(4), [item(2)])));
