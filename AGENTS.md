@@ -48,10 +48,13 @@ keep IP addresses, extension IDs, cookies and other private details out.
 pairing timers and DIAL/SSDP teardown keep running after a failed or stopped
 lounge, so process exit is the only reliable way to end them. The receiver
 therefore starts the lounge once per process, gated by its own reachability
-probe, and exits (when the player is idle) after the library terminates or the
-watchdog sees sustained loss; the next process serves the API at once and
-retries the lounge in the background. So losing YouTube mid-session
-restarts the receiver process once.
+probe. When the library terminates the lounge (for example, a failed token
+refresh), the process exits at once, interrupting any playback, because the
+library has already reset the player. When the receiver's own watchdog sees
+sustained loss first (three missed probes 60 s apart), it waits until the player
+is idle before exiting. The next process serves the API at once and retries the
+lounge in the background. In the 2026-12-22 outage test the library's
+terminate came first and the receiver restarted once.
 
 - Follow-up decided by Jacob (2026-12-22), not started: full continuity, with
   the lounge in a replaceable child process behind a player IPC adapter, so
