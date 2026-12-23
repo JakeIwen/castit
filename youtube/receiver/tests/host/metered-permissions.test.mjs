@@ -16,7 +16,9 @@ async function cliFixture(t, body) {
 
 test('Admission invokes the configured CLI and only accepts exit zero for each consumer', async t => {
   const command = await cliFixture(t, '[ "$2" = pi.castit_hd ]');
-  const permissions = new MeteredPermissions({ command });
+  // A loaded parallel suite can take over the 2 s production deadline just to
+  // spawn a shell; this test is about exit codes, the next one covers timeouts.
+  const permissions = new MeteredPermissions({ command, timeoutMs: 30_000 });
   assert.equal(await permissions.allows(METERED_CONSUMERS.HD), true);
   assert.equal(await permissions.allows(METERED_CONSUMERS.SAVES), false);
   assert.equal(await permissions.allows('pi.unknown'), false);
