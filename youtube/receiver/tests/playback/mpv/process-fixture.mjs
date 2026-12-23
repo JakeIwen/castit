@@ -23,11 +23,8 @@ const server = createServer(socket => {
       socket.write(`${JSON.stringify({ request_id, error: 'success', data: loaded })}\n`);
       if (command[0] !== 'loadfile' || action === 'hold') continue;
       if (action === 'disconnect') { socket.destroy(); continue; }
-      const endedWithError = { event: 'end-file', reason: 'error' };
-      const fileLoaded = { event: 'file-loaded' };
-      const events = action === 'load-then-error' ? [fileLoaded, endedWithError]
-        : [action === 'error' ? endedWithError : fileLoaded];
-      socket.write(events.map(event => `${JSON.stringify(event)}\n`).join(''));
+      const event = action === 'error' ? { event: 'end-file', reason: 'error' } : { event: 'file-loaded' };
+      socket.write(`${JSON.stringify(event)}\n`);
     }
   });
 });

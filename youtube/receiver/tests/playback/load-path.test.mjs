@@ -298,7 +298,7 @@ async function realMpvPlayer(t, action) {
       { ...options, env: { ...options.env, FIXTURE_ACTION: action } }) });
   const command = mpv.command.bind(mpv);
   const loadAcknowledged = gate();
-  // Stop only once the child has received loadfile, regardless of how long startup took.
+  // Wait for the child to receive loadfile, regardless of how long startup took.
   mpv.command = (argv, options) => {
     if (argv[0] !== 'loadfile') return command(argv, options);
     const result = command(argv, action === 'timeout' ? { timeoutMs: 100 } : options);
@@ -329,9 +329,13 @@ test('Real mpv load failures report phase and safe cause', async t => {
   }
 });
 
-test('Real mpv file-loaded followed by end-file error in one IPC write is a failed load', async t => {
-  const { player, mpv, logs, events } = await realMpvPlayer(t, 'load-then-error');
-  assert.equal(await player.play(VIDEO), false);
+test('Batched mpv file-loaded and end-file error are a failed load', { timeout: 30_000 }, async t => {
+  const { player, mpv, logs, events, loadAcknowledged } = await realMpvPlayer(t, 'hold');
+  const playing = player.play(VIDEO);
+  await Promise.race([loadAcknowledged, playing.then(() => assert.fail('play settled before the batched frames'))]);
+  // Feed the connected parser directly: a stream socket may split even one write.
+  mpv.ipc.receive('{"event":"file-loaded"}\n{"event":"end-file","reason":"error"}\n');
+  assert.equal(await playing, false);
   assert.equal(player.status, PlayerStatus.STOPPED);
   assert.ok(!events.includes(PlayerStatus.PLAYING));
   assert.equal(player.video, null);
