@@ -142,6 +142,8 @@ export class MpvPlayer extends Player {
       if (this.mpv === mpv && !signal.aborted) this.skipper = new SponsorSkipper(segments);
     }).catch(() => {});
     let outcome = 'failed';
+    // During loading, mpv.load owns errors so teardown cannot mask their cause.
+    let loaded = false;
     try {
       const quality = await this.qualityPlayback.forVideo(signal);
       const resolving = timing.measure('resolve', async () => {
@@ -161,12 +163,13 @@ export class MpvPlayer extends Player {
           await mpv.start(signal);
           signal.throwIfAborted();
           mpv.on('event', event => {
-            if (this.mpv === mpv && !signal.aborted) {
+            if (this.mpv === mpv && !signal.aborted &&
+                (loaded || event.event !== 'end-file' || event.reason !== 'error')) {
               void this.onMpvEvent(event, mpv).catch(() => this.log.warn('mpv state update failed'));
             }
           });
           mpv.on('disconnect', () => {
-            if (this.mpv === mpv && !signal.aborted) void this.failedPlayback();
+            if (loaded && this.mpv === mpv && !signal.aborted) void this.failedPlayback();
           });
           // An earlier stop can finish during this load; LOADING is not a
           // startup-default guard. Seed both values before any observations.
@@ -189,6 +192,7 @@ export class MpvPlayer extends Player {
       progress.buffering();
       await timing.measure('load', () => mpv.load(video.id, position, signal, stream));
       signal.throwIfAborted();
+      loaded = true;
       this.playbackDiagnostics.start(mpv, signal);
       this.subtitlePlayback.loaded(mpv, video.id, signal, stream, quality);
       if (!stream?.local) this.prefetch.start(signal);

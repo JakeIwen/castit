@@ -79,3 +79,20 @@ test('Startup fails promptly when the child exits', async t => {
   await assert.rejects(mpv.start(), /mpv failed to start/);
   assert.ok(Date.now() - began < 1500);
 });
+
+test('A signalled child fails startup promptly', async t => {
+  const { mpv } = await start(t, { startTimeoutMs: 2000, fixtureEnv: { FIXTURE_SIGNAL: '1' }, expectFailure: true });
+  const began = Date.now();
+  await assert.rejects(mpv.start(), /mpv failed to start/);
+  assert.ok(Date.now() - began < 1500);
+});
+
+test('Injected startup deadline controls a delayed listener', async t => {
+  assert.equal(playback.mpvStartTimeoutMs, 20_000);
+  assert.equal(new MpvProcess().startTimeoutMs, playback.mpvStartTimeoutMs);
+  const options = { FIXTURE_LISTEN_DELAY: '300' };
+  const short = await start(t, { startTimeoutMs: 100, fixtureEnv: options, expectFailure: true });
+  await assert.rejects(short.mpv.start(), /mpv IPC startup timeout/);
+  const longer = await start(t, { startTimeoutMs: 1000, fixtureEnv: options });
+  await longer.mpv.load(ID, 0);
+});

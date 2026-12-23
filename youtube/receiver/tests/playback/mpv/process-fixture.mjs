@@ -2,7 +2,7 @@ import { createServer } from 'node:net';
 
 const socketPath = process.argv.find(arg => arg.startsWith('--input-ipc-server=')).split('=')[1];
 let loaded;
-let action = 'load';
+let action = process.env.FIXTURE_ACTION || 'load';
 const server = createServer(socket => {
   socket.setEncoding('utf8');
   let buffer = '';
@@ -15,6 +15,7 @@ const server = createServer(socket => {
       if (command[0] === 'quit') process.exit(0);
       if (command[0] === 'set_property' && command[1] === 'fixture-action') action = command[2];
       if (command[0] === 'loadfile') loaded = command;
+      if (command[0] === 'loadfile' && action === 'timeout') continue;
       socket.write(`${JSON.stringify({ request_id, error: 'success', data: loaded })}\n`);
       if (command[0] !== 'loadfile' || action === 'hold') continue;
       if (action === 'disconnect') { socket.destroy(); continue; }
@@ -23,6 +24,7 @@ const server = createServer(socket => {
     }
   });
 });
+if (process.env.FIXTURE_SIGNAL === '1') process.kill(process.pid, 'SIGKILL');
 if (process.env.FIXTURE_EXIT === '1') process.exit(1);
 if (process.env.FIXTURE_NEVER_LISTEN !== '1') {
   setTimeout(() => server.listen(socketPath), Number(process.env.FIXTURE_LISTEN_DELAY || 0));

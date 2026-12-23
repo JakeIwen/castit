@@ -34,7 +34,7 @@ export class MpvProcess extends EventEmitter {
     const deadline = Date.now() + this.startTimeoutMs;
     while (Date.now() < deadline) {
       signal?.throwIfAborted();
-      if (this.closing || this.failure || this.child.exitCode !== null) throw new Error('mpv failed to start');
+      if (this.closing || this.failure || this.child.exitCode !== null || this.child.signalCode !== null) throw new Error('mpv failed to start');
       const ipc = new MpvIpc(socket);
       try {
         await ipc.connect();
@@ -44,7 +44,7 @@ export class MpvProcess extends EventEmitter {
         return;
       } catch {
         ipc.close();
-        await delay(50, undefined, { signal });
+        await Promise.race([this.exit, delay(50, undefined, { signal })]);
       }
     }
     throw new Error('mpv IPC startup timeout');
