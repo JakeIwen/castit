@@ -6,20 +6,14 @@ import { listenStatus } from '../http/status-server.mjs';
 import { PlayerStatus } from '../playback/player.mjs';
 import { createPlayerControls, createQueueControls } from '../controls/player-controls.mjs';
 import { WatchHistory } from '../history/watch-history.mjs';
-import { StartupBackoff, StartupTimeoutError, describeStartupError } from './startup-failure.mjs';
+import { StartupBackoff, describeStartupError } from './startup-failure.mjs';
+import { LoungeLifecycle } from './lounge-lifecycle.mjs';
 
-const STARTUP_TIMEOUT_MS = 60_000;
+const SHUTDOWN_TIMEOUT_MS = 18_000;
 
-export async function runReceiver({ receiver, player, store, log = console,
-  watchHistory = new WatchHistory({ log }), statusListener = listenStatus,
-  startupBackoff = new StartupBackoff(store) }) {
-  const instance = randomUUID();
-  const pairing = new PairingCodes(receiver.getPairingCodeRequestService(), { log });
-  let stopping = false;
-  let closeStatus;
-  let stopPromise;
-  const snapshot = () => ({
-    ok: !stopping && receiver.status === Constants.STATUSES.RUNNING,
+function statusSnapshot({ receiver, player, instance, stopping, lounge, watchHistory }) {
+  return {
+    ok: !stopping, lounge: lounge.snapshot(),
     name: config.name, pid: process.pid, instance, receiver: receiver.status,
     player: Object.keys(PlayerStatus).find(key => PlayerStatus[key] === player.status) || 'UNKNOWN',
     video: player.video, position: player.position, duration: player.duration, audioDelay: player.audioDelay,
@@ -31,70 +25,106 @@ export async function runReceiver({ receiver, player, store, log = console,
     canPlayNext: player.canPlayNext,
     senders: receiver.getConnectedSenders().length,
     watchHistory: watchHistory.snapshot(),
-  });
-  const stop = (code = 0) => {
+  };
+}
+
+async function startLocal({ player, store, watchHistory, statusListener,
+  snapshot, pairing, signal, log }) {
+  await store.initialize();
+  signal.throwIfAborted();
+  await player.initialize();
+  signal.throwIfAborted();
+  watchHistory.start(player);
+  const controls = createPlayerControls(player);
+  const queueControls = createQueueControls(player, { log });
+  const cast = async (videoId, position, title) => {
+    if (signal.aborted) throw new Error('Receiver not running');
+    const video = { id: videoId, title, client: Constants.CLIENTS.YT };
+    void player.play(video, position).catch(() => log.warn('Direct cast failed'));
+    if (!title) void player.resolveVideoTitle(video);
+  };
+  return statusListener({ snapshot, pairing, cast,
+    refreshStorage: async () => { await player.videoStore?.refresh(); },
+    library: () => player.videoStore?.list()
+      ?? Promise.resolve({ available: false, freeBytes: null, channels: [], downloads: [] }),
+    control: (action, fields) => controls[action](fields),
+    queue: (action, fields) => queueControls[action](fields) });
+}
+
+export async function runReceiver({ receiver, player, store, log = console,
+  watchHistory = new WatchHistory({ log }), statusListener = listenStatus,
+  startupBackoff, probe, sleep, now, signals = process, exit = code => process.exit(code) }) {
+  const instance = randomUUID();
+  const pairing = new PairingCodes(receiver.getPairingCodeRequestService(), { log });
+  const shutdown = new AbortController();
+  const { signal } = shutdown;
+  const backoff = startupBackoff ?? new StartupBackoff(store, { sleep });
+  let closeStatus;
+  let stopPromise;
+  const stop = (code = 0, beforeCleanup) => {
     if (stopPromise) return stopPromise;
-    stopping = true;
+    shutdown.abort();
     stopPromise = (async () => {
-      const deadline = setTimeout(() => process.exit(code || 1), 18_000);
+      const deadline = setTimeout(() => exit(code || 1), SHUTDOWN_TIMEOUT_MS);
       try {
         pairing.stop();
         watchHistory.stop();
+        await beforeCleanup;
         await player.endSession();
         await player.videoStore?.close();
         await receiver.stop();
         await closeStatus?.();
+        await backoff.settled;
         await store.writes;
       } catch { code = 1; log.error('Receiver shutdown failed'); }
       clearTimeout(deadline);
-      process.exit(code);
+      exit(code);
     })();
     return stopPromise;
   };
-  process.once('SIGTERM', () => void stop());
-  process.once('SIGINT', () => void stop());
-  receiver.on('error', () => log.warn('Receiver connection error'));
-  receiver.on('terminate', () => { log.error('Receiver terminated; supervisor will retry'); void stop(1); });
-  receiver.on('senderDisconnect', (_sender, implicit) => {
-    if (!implicit && receiver.getConnectedSenders().length === 0) {
+  const lounge = new LoungeLifecycle({ receiver, player, pairing, backoff, log, signal, stop, probe, sleep, now });
+  const snapshot = () => statusSnapshot({ receiver, player, instance, stopping: signal.aborted, lounge, watchHistory });
+  const onSignal = () => { void stop(); };
+  const onError = () => log.warn('Receiver connection error');
+  const onTerminate = error => { void lounge.terminate(error); };
+  const onSenderDisconnect = (_sender, implicit) => {
+    if (!signal.aborted && !implicit && receiver.getConnectedSenders().length === 0) {
       void player.endSession().catch(() => log.warn('Player disconnect cleanup failed'));
     }
-  });
+  };
+  signals.once('SIGTERM', onSignal);
+  signals.once('SIGINT', onSignal);
+  receiver.on('error', onError);
+  receiver.on('terminate', onTerminate);
+  receiver.on('senderDisconnect', onSenderDisconnect);
   try {
-    await store.initialize();
-    await startupBackoff.wait({ log });
-    if (stopping) return;
-    await player.initialize();
-    watchHistory.start(player);
-    const controls = createPlayerControls(player);
-    const queueControls = createQueueControls(player, { log });
-    const cast = async (videoId, position, title) => {
-      if (stopping || receiver.status !== Constants.STATUSES.RUNNING) throw new Error('Receiver not running');
-      const video = { id: videoId, title, client: Constants.CLIENTS.YT };
-      void player.play(video, position).catch(() => log.warn('Direct cast failed'));
-      if (!title) void player.resolveVideoTitle(video);
-    };
-    closeStatus = await statusListener({ snapshot, pairing, cast,
-      refreshStorage: async () => { await player.videoStore?.refresh(); },
-      library: () => player.videoStore?.list()
-        ?? Promise.resolve({ available: false, freeBytes: null, channels: [], downloads: [] }),
-      control: (action, fields) => controls[action](fields),
-      queue: (action, fields) => queueControls[action](fields) });
-    let startup;
-    const timeout = new Promise((_resolve, reject) => {
-      startup = setTimeout(() => reject(new StartupTimeoutError()), STARTUP_TIMEOUT_MS);
-    });
-    try { await Promise.race([receiver.start(), timeout]); } finally { clearTimeout(startup); }
-    if (stopping) return;
-    pairing.start();
-    await startupBackoff.succeeded();
-    log.info(`Van TV ready; status port ${config.statusPort}, DIAL port ${config.dialPort}`);
+    try {
+      closeStatus = await startLocal({ player, store, watchHistory, statusListener, snapshot, pairing, signal, log });
+    } catch (error) {
+      if (!signal.aborted) {
+        log.error(`Receiver local startup failed: ${describeStartupError(error)}`);
+        const failures = await backoff.failed();
+        await backoff.wait({ failures, log, signal });
+        await stop(1);
+      }
+      return;
+    }
+    if (signal.aborted) await closeStatus();
+    else {
+      log.info(`Van TV API ready; status port ${config.statusPort}`);
+      await lounge.run();
+    }
   } catch (error) {
-    if (stopping) return;
-    // Unhealthy at once; the count is saved before stop() can exit the process.
-    stopping = true;
-    log.error(`Receiver startup failed: ${describeStartupError(error)}`);
-    await startupBackoff.failed();
-    await stop(1);
+    if (!signal.aborted) {
+      log.error(`Receiver lifecycle failed: ${describeStartupError(error)}`);
+      await stop(1);
+    }
+  } finally {
+    await stopPromise;
+    signals.off('SIGTERM', onSignal);
+    signals.off('SIGINT', onSignal);
+    receiver.off('error', onError);
+    receiver.off('terminate', onTerminate);
+    receiver.off('senderDisconnect', onSenderDisconnect);
   }
 }

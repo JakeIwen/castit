@@ -33,6 +33,8 @@ keep IP addresses, extension IDs, cookies and other private details out.
 | `/home/pi/youtube-cast/` releases, `youtube-cast.service`, state in `/home/pi/.local/state/youtube-cast/` | the live Pi install; `youtube/receiver/deploy.sh` owns them |
 | `/home/pi/youtube-cast/current/controller.sh update-ytdlp` | the Pi's weekly crontab line |
 | DIAL port 8794, status/API port 8795, `/api/status`, `/api/control`, `/api/cast`, `/api/queue` | the extension, `vantv.zsh`, and the Pi shell's `vantv_*` functions (in `JakeIwen/scripts` `pi/.bashrc`) that route BTT media buttons |
+| `GET /health` is 200 only when the local API is ready and the lounge is connected | Pi controller deploy, status and verify; start also accepts PID-validated API readiness from a 503 body |
+| `ok`, `lounge: { state, retryAt }` and `pairing.available` in `/api/status` | senders and the receiver status page; `ok` is local API readiness, independent of the lounge |
 | `/api/library` and `receiver.videoStore` | saved-video senders; `youtube/receiver/src/video-store/video-store.mjs` owns the mounted store, with no fixed proxy port |
 | the store's folder name `van-tv` at the root of the EXFAT512 drive | the Pi's daily EXFAT snapshot excludes `/van-tv/` (`JakeIwen/scripts` `pi/scripts/backup/exfat_snapshot.sh`); renaming or moving the store needs that exclusion changed too, or videos land in the hdd1tb snapshots |
 | extension ID from `senders.firefoxExtensionId` | installed Firefox add-on; changing it installs a separate add-on |
@@ -88,12 +90,16 @@ keep IP addresses, extension IDs, cookies and other private details out.
   and its title lookup and backward/forward history entries. `MpvPlayer.playPrevious`
   coordinates history navigation and rollback; `MpvPlayer.canPlayNext` supplies
   the status/API navigation availability. `http/status-server.mjs` owns HTTP.
-  `lifecycle/receiver-lifecycle.mjs` coordinates receiver lifetime;
+  `lifecycle/receiver-lifecycle.mjs` owns local API startup and shutdown;
+  `lifecycle/lounge-lifecycle.mjs` owns the lounge start gate, watchdog and stable-connection reset;
+  `lifecycle/lounge-state.mjs` defines the wire states, `lifecycle/lounge-probe.mjs` checks
+  reachability and `lifecycle/startup-failure.mjs` serializes persistent failure counts.
   `lifecycle/unhandled-message-log.mjs` keeps the one library log line
   (unhandled sender message names).
   Receiver tests mirror the feature folders; playback fixtures live beside
   playback tests. `deploy.sh` (Mac) stages a release and `controller.sh`
-  (Pi) installs it.
+  (Pi) installs it. Both copy `controller-health.sh`, which owns the controller
+  readiness and full-health decisions.
 - `youtube/receiver/patches/` and `patch-dependencies.sh` add YouTube's screen ID secret support after npm installs; remove the patch when `yt-cast-receiver` ships the fix.
 - `youtube/extension/`: Brave is the only maintained and tested target;
   Firefox is unmaintained, untested, and kept buildable on a best-effort basis.

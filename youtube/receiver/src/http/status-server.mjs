@@ -1,3 +1,4 @@
+import { LOUNGE_STATE } from '../lifecycle/lounge-state.mjs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { qualityArguments } from '../playback/quality.mjs';
@@ -59,7 +60,7 @@ export async function createStatusServer({ snapshot, pairing, control = async ()
     if (!hosts.includes(url.hostname)) { json(403, { error: 'Untrusted host' }); return; }
     if (request.method === 'GET' && url.pathname === '/health') {
       const state = snapshot();
-      json(state.ok ? 200 : 503, state);
+      json(state.ok && state.lounge?.state === LOUNGE_STATE.CONNECTED ? 200 : 503, state);
     } else if (request.method === 'GET' && url.pathname === '/api/status') {
       void refreshStorage().then(() => json(200, { ...snapshot(), pairing: pairing.snapshot() }))
         .catch(() => json(503, { error: 'Video store unavailable' }));

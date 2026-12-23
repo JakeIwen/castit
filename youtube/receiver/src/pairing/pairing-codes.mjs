@@ -7,14 +7,17 @@ export class PairingCodes {
     this.expiresAt = 0;
     this.requesting = false;
     this.error = null;
+    this.available = false;
     this.closed = false;
-    service.on('request', () => { this.requesting = true; this.error = null; });
+    service.on('request', () => {
+      if (this.available) { this.requesting = true; this.error = null; }
+    });
     service.on('response', code => this.received(code));
     service.on('error', () => this.failed());
   }
 
   received(raw) {
-    if (this.closed) { queueMicrotask(() => this.service.stop()); return; }
+    if (!this.available) { queueMicrotask(() => this.service.stop()); return; }
     const code = String(raw).replace(/\s/g, '');
     if (!/^\d{12}$/.test(code)) { this.failed(); return; }
     this.code = code.replace(/(.{3})(?=.)/g, '$1 ');
@@ -24,6 +27,7 @@ export class PairingCodes {
   }
 
   failed() {
+    if (!this.available) return;
     this.requesting = false;
     this.code = null;
     this.error = 'Pairing code unavailable; retrying';
@@ -31,16 +35,16 @@ export class PairingCodes {
     // The library schedules its next refresh after emitting response, even if invalid.
     queueMicrotask(() => this.service.stop());
     clearTimeout(this.retry);
-    if (!this.closed) this.retry = setTimeout(() => this.refresh(), config.pairingRetryMs);
+    this.retry = setTimeout(() => this.refresh(), config.pairingRetryMs);
   }
 
   snapshot() {
-    return { code: this.now() < this.expiresAt ? this.code : null,
+    return { available: this.available, code: this.now() < this.expiresAt ? this.code : null,
       expiresAt: this.expiresAt, requesting: this.requesting, error: this.error };
   }
 
   refresh() {
-    if (this.closed || this.requesting) return false;
+    if (!this.available || this.requesting) return false;
     clearTimeout(this.retry);
     this.code = null;
     this.error = null;
@@ -49,10 +53,21 @@ export class PairingCodes {
     return true;
   }
 
-  start() { this.service.start(); }
+  start() {
+    if (this.closed || this.available) return;
+    this.available = true;
+    this.service.start();
+  }
   stop() {
+    if (this.closed) return;
     this.closed = true;
+    this.available = false;
     clearTimeout(this.retry);
-    this.service.stop();
+    // If upstream is requesting, a late response schedules its next timer only
+    // after emitting. Stop in received() after that timer exists instead.
+    if (!this.requesting) this.service.stop();
+    this.requesting = false;
+    this.code = this.error = null;
+    this.expiresAt = 0;
   }
 }

@@ -37,6 +37,8 @@ function normalizeSpeed(speed) {
 const MPV_SETTINGS = Object.freeze({ audioDelay: 'audio-delay', speed: 'speed' });
 
 export class MpvPlayer extends Player {
+  #operations = 0;
+
   constructor({ createMpv = () => new MpvProcess(), room = new RoomPreparation(),
     handoff = stopVideoLibrary, segments = fetchSegments, store, log = console,
     castQueue = new CastQueue(), resolver = new StreamResolver(), videoStore = null,
@@ -72,6 +74,24 @@ export class MpvPlayer extends Player {
     await this.videoStore?.initialize();
   }
 
+  // A retry target is retained after a quality failure; only active work or a loaded video is busy.
+  get isIdle() { return this.#operations === 0 && !this.video; }
+
+  async #whileBusy(work) {
+    ++this.#operations;
+    try { return await work(); }
+    finally {
+      --this.#operations;
+      if (this.isIdle) this.emit('idle');
+    }
+  }
+
+  #queuePlay(work) {
+    const operation = this.#whileBusy(() => this.playTail.catch(() => {}).then(work));
+    this.playTail = operation;
+    return operation;
+  }
+
   play(video, position = 0, aid, queuedEntry) {
     if (!isVideoId(video?.id) || !Number.isFinite(position) || position < 0) return Promise.resolve(false);
     this.qualityPlayback.cancel();
@@ -79,7 +99,7 @@ export class MpvPlayer extends Player {
     this.playTarget = { video, position, queuedEntry, recorded: false };
     const request = ++this.request;
     this.abort?.abort();
-    const operation = this.playTail.catch(() => {}).then(async () => {
+    return this.#queuePlay(async () => {
       if (request !== this.request) return false;
       // The base play() stops an already playing track; do it without invalidating this request.
       if (this.status === PlayerStatus.PLAYING) await super.stop();
@@ -93,8 +113,6 @@ export class MpvPlayer extends Player {
       }
       return started;
     });
-    this.playTail = operation;
-    return operation;
   }
 
   // Direct casts need metadata too, but a late lookup must not rename a replay
@@ -120,11 +138,11 @@ export class MpvPlayer extends Player {
     ++this.request;
     this.abort?.abort();
     this.room.cancelPending();
-    return super.stop(aid);
+    return this.#whileBusy(() => super.stop(aid));
   }
 
   doPlay(video, position, paused = false) {
-    return this.loadProgress.track(progress => this.loadVideo(video, position, paused, progress));
+    return this.#whileBusy(() => this.loadProgress.track(progress => this.loadVideo(video, position, paused, progress)));
   }
 
   async loadVideo(video, position, paused, progress) {
@@ -218,7 +236,9 @@ export class MpvPlayer extends Player {
     } finally { timing.report(this.log, outcome); }
   }
 
-  async release() {
+  release() { return this.#whileBusy(() => this.#release()); }
+
+  async #release() {
     this.playbackDiagnostics.stop();
     this.subtitlePlayback.reset();
     this.abort?.abort();
@@ -302,7 +322,10 @@ export class MpvPlayer extends Player {
   get diagnostics() { return this.playbackDiagnostics.snapshot(); }
   get loading() { return this.loadProgress.snapshot(); }
   get qualityReloading() { return Boolean(this.qualityPlayback.target); }
-  setQuality(value) { return this.qualityPlayback.set(value); }
+  setQuality(value) {
+    const set = () => this.qualityPlayback.set(value);
+    return this.playTarget ? this.#whileBusy(set) : set();
+  }
 
   qualityTarget() {
     if (!this.playTarget) return null;
@@ -316,7 +339,7 @@ export class MpvPlayer extends Player {
     const request = ++this.request;
     this.abort?.abort();
     this.playTarget = target;
-    const operation = this.playTail.catch(() => {}).then(async () => {
+    return this.#queuePlay(async () => {
       if (request !== this.request) return false;
       this.activeRequest = request;
       await this.notifyExternalStateChange(PlayerStatus.LOADING);
@@ -331,8 +354,6 @@ export class MpvPlayer extends Player {
       if (started && !target.paused) this.room.afterPlayback();
       return started;
     });
-    this.playTail = operation;
-    return operation;
   }
 
   get subtitles() { return this.subtitlePlayback.snapshot(); }
@@ -440,7 +461,9 @@ export class MpvPlayer extends Player {
     await this.stop();
   }
 
-  async endSession() {
+  endSession() { return this.#whileBusy(() => this.#endSession()); }
+
+  async #endSession() {
     const stopping = this.stop();
     const request = this.request;
     const pendingPlay = this.playTail;

@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 [[ $(id -un) == pi ]] || { echo 'Run this controller as pi, not root.' >&2; exit 1; }
+source "$here/controller-health.sh"
 config_value() {
   /usr/bin/node --input-type=module -e \
     'const {config}=await import(process.argv[1]); console.log(config[process.argv[2]])' \
@@ -11,6 +12,7 @@ config_value() {
 }
 app=$(config_value installDirectory)
 state=$(config_value stateDirectory)
+name=$(config_value name)
 port=$(config_value statusPort)
 dial_port=$(config_value dialPort)
 unit=youtube-cast.service
@@ -24,20 +26,32 @@ assert_unit() {
   [[ -z $(systemctl show "$unit" -p DropInPaths --value) ]] || { echo 'Unreviewed unit drop-ins; refusing.' >&2; return 1; }
 }
 
+read_health() {
+  local response
+  health_code='' health_body=''
+  response=$(curl -sS --max-time 5 -w '\n%{http_code}' "http://127.0.0.1:$port/health") || return 1
+  health_code=${response##*$'\n'}
+  health_body=${response%$'\n'*}
+}
+
 status() {
   assert_unit || return 1
   cmp -s "$app/current/$unit" "$live_unit" || return 1
   systemctl is-enabled --quiet "$unit" || return 1
   systemctl is-active --quiet "$unit" || return 1
-  local pid
+  local pid dial=no health_code health_body
   pid=$(systemctl show "$unit" -p MainPID --value)
   [[ "$pid" =~ ^[1-9][0-9]*$ ]] || return 1
-  curl -fsS --max-time 5 "http://127.0.0.1:$port/health" | /usr/bin/node -e '
-    let body="";process.stdin.on("data",x=>body+=x);process.stdin.on("end",()=>{
-      const h=JSON.parse(body);if(!h.ok||h.name!=="Van TV"||h.pid!==Number(process.argv[1])||!h.instance)process.exit(1);
-      console.log(`Van TV healthy: PID ${h.pid}, receiver ${h.receiver}, player ${h.player}`);
-    });' "$pid" || return 1
-  ss -ltnp "sport = :$dial_port" | grep -q "pid=$pid,"
+  read_health || return 1
+  if ss -ltnp "sport = :$dial_port" | grep -q "pid=$pid,"; then dial=yes; fi
+  health_policy healthy "$health_code" "$health_body" "$pid" "$dial" "$name"
+}
+
+api_ready() {
+  local pid health_code health_body
+  pid=$(systemctl show "$unit" -p MainPID --value) || return 1
+  read_health || return 1
+  health_policy ready "$health_code" "$health_body" "$pid" no "$name"
 }
 
 # An operator start or a new release should not inherit the receiver's
@@ -45,13 +59,26 @@ status() {
 clear_startup_backoff() { rm -f -- "$state/startupFailures.json"; }
 
 wait_healthy() {
-  local attempt
+  local attempt health_code health_body
   for attempt in $(seq 1 45); do
-    if status >/dev/null 2>&1; then status; return; fi
+    if status 2>/dev/null; then return; fi
     sleep 2
   done
-  systemctl --no-pager status "$unit" >&2 || true
-  echo "Van TV did not become healthy; inspect journalctl -u $unit" >&2
+  read_health 2>/dev/null || true
+  health_policy summary "$health_code" "$health_body" "" no "$name" >&2
+  return 1
+}
+
+wait_api_ready() {
+  local attempt state_name
+  for attempt in $(seq 1 45); do
+    if state_name=$(api_ready 2>/dev/null); then
+      status 2>/dev/null || echo "Van TV API ready; YouTube lounge $state_name"
+      return
+    fi
+    sleep 2
+  done
+  echo "Van TV API did not become ready; inspect journalctl -u $unit" >&2
   return 1
 }
 
@@ -90,7 +117,7 @@ install_release() {
   release=$(mktemp -d "$app/releases/release.XXXXXXXX")
   cp -R "$here/src" "$here/web" "$here/package.json" "$here/package-lock.json" \
     "$here/patches" "$here/patch-dependencies.sh" \
-    "$here/$unit" "$here/controller.sh" "$here/prune-releases.sh" "$here/README.md" "$here/local.json" "$release/"
+    "$here/$unit" "$here/controller.sh" "$here/controller-health.sh" "$here/prune-releases.sh" "$here/README.md" "$here/local.json" "$release/"
   (cd "$release" && npm ci --omit=dev)
   "$release/patch-dependencies.sh"
   update_ytdlp
@@ -136,9 +163,13 @@ case "$verb" in
   update-ytdlp) update_ytdlp ;;
   start)
     assert_unit; clear_startup_backoff; sudo systemctl enable --now "$unit"
-    # An active receiver may be sleeping out a startup backoff; restart it, but never a healthy one.
-    status >/dev/null 2>&1 || sudo systemctl restart "$unit"
-    wait_healthy
+    pid=$(systemctl show "$unit" -p MainPID --value)
+    read_health 2>/dev/null || true
+    # The local API can be ready even if DIAL is down; keep that process (and its playback).
+    if should_restart_on_start "$health_code" "$health_body" "$pid" "$name"; then
+      sudo systemctl restart "$unit"
+    fi
+    wait_api_ready
     ;;
   stop) assert_unit; sudo systemctl disable --now "$unit" ;;
   restart) assert_unit; clear_startup_backoff; sudo systemctl restart "$unit"; wait_healthy ;;

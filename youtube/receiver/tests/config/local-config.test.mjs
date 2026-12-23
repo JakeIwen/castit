@@ -1,3 +1,4 @@
+import { LOUNGE_STATE } from '../../src/lifecycle/lounge-state.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -180,9 +181,12 @@ test('Tailscale binding is optional and the configured address is an automatical
   await writeFile(file, JSON.stringify(document));
   assert.equal(loadLocalConfig(file).tailscaleAddress, document.receiver.tailscaleAddress);
   const module = fileURLToPath(new URL('../../src/http/status-server.mjs', import.meta.url));
+  const stateModule = fileURLToPath(new URL('../../src/lifecycle/lounge-state.mjs', import.meta.url));
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
     const { createStatusServer } = await import(process.argv[1]);
-    const server = await createStatusServer({ snapshot: () => ({ ok: true }), pairing: {} });
+    const { LOUNGE_STATE } = await import(process.argv[3]);
+    const server = await createStatusServer({ snapshot: () => ({ ok: true,
+      lounge: { state: LOUNGE_STATE.OFFLINE, retryAt: null } }), pairing: {} });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
       const response = await fetch('http://127.0.0.1:' + server.address().port + '/health',
@@ -191,8 +195,8 @@ test('Tailscale binding is optional and the configured address is an automatical
     } finally {
       await new Promise(resolve => { server.close(resolve); server.closeAllConnections(); });
     }
-  `, module, document.receiver.tailscaleAddress], { cwd: directory,
+  `, module, document.receiver.tailscaleAddress, stateModule], { cwd: directory,
     env: { ...process.env, CASTIT_LOCAL_CONFIG: file }, encoding: 'utf8', timeout: 5000 });
   assert.equal(result.status, 0, result.stderr);
-  assert.deepEqual(JSON.parse(result.stdout), { status: 200, body: { ok: true } });
+  assert.deepEqual(JSON.parse(result.stdout), { status: 503, body: { ok: true, lounge: { state: LOUNGE_STATE.OFFLINE, retryAt: null } } });
 });

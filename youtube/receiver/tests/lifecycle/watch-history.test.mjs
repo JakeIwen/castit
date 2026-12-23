@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { Constants } from 'yt-cast-receiver';
+import { PROBE_RESULT } from '../../src/lifecycle/lounge-probe.mjs';
 import { runReceiver } from '../../src/lifecycle/receiver-lifecycle.mjs';
+import { settleUntil } from '../playback/player-fixture.mjs';
 import { WatchHistory } from '../../src/history/watch-history.mjs';
 
 // Exercise lifecycle wiring without binding configured ports or exiting the test
@@ -12,7 +14,9 @@ test('Lifecycle status adds the sanitized watchHistory contract and observes pub
   let tick;
   let snapshot;
   const calls = [];
-  const signals = new Map(['SIGINT', 'SIGTERM'].map(name => [name, process.listeners(name)]));
+  const signals = new EventEmitter();
+  let started;
+  t.after(async () => { signals.emit('SIGTERM'); await started; });
   const history = new WatchHistory({ now: () => now, wallNow: () => new Date('2026-01-01T00:00:00Z'),
     every: fn => { tick = fn; return 1; }, cancel: () => {}, log: { warn() {} },
     marker: {
@@ -22,28 +26,25 @@ test('Lifecycle status adds the sanitized watchHistory contract and observes pub
   });
   t.after(() => {
     history.stop();
-    for (const [name, before] of signals) {
-      for (const listener of process.listeners(name)) {
-        if (!before.includes(listener)) process.removeListener(name, listener);
-      }
-    }
   });
   const pairing = Object.assign(new EventEmitter(), { start() {}, stop() {} });
   const receiver = Object.assign(new EventEmitter(), {
     status: Constants.STATUSES.RUNNING,
     getPairingCodeRequestService: () => pairing,
-    getConnectedSenders: () => [], start: async () => {},
+    getConnectedSenders: () => [], start: async () => {}, stop: async () => {},
   });
   const player = Object.assign(new EventEmitter(), {
-    initialize: async () => {}, status: Constants.PLAYER_STATUSES.IDLE,
+    initialize: async () => {}, endSession: async () => {}, isIdle: true, status: Constants.PLAYER_STATUSES.IDLE,
     video: null, position: 0, duration: 0, audioDelay: 0, speed: 1,
     volume: { level: 70, muted: false }, canPlayNext: false,
     castQueue: { snapshot: () => [], playedSnapshot: () => [] },
   });
-  await runReceiver({ receiver, player, watchHistory: history,
+  started = runReceiver({ receiver, player, signals, exit() {},
+    probe: async () => ({ result: PROBE_RESULT.REACHABLE }), watchHistory: history,
     store: { initialize: async () => {} }, log: { info() {}, warn() {}, error() {} },
     statusListener: async options => { snapshot = options.snapshot; return async () => {}; },
   });
+  await settleUntil(() => snapshot);
   await history.refresh();
   assert.equal(snapshot().canPlayNext, false);
   player.canPlayNext = true;

@@ -136,6 +136,9 @@ bash deploy.sh status
 ```
 
 The deployer reads `../local.json` and ships it as the release's `local.json`.
+It stages `controller.sh` and its `controller-health.sh` policy alongside the
+receiver code, web assets, dependency manifests and systemd unit; both scripts
+are copied into each installed release.
 `prepare` validates configuration, prerequisites, JavaScript syntax and the
 systemd unit without registering a service. `install` creates a release under
 `/home/pi/youtube-cast/`, runs `npm ci --omit=dev`, updates a shared venv with
@@ -144,7 +147,10 @@ packages are never installed as root. The root-owned system unit is
 `youtube-cast.service`, running as `pi` with private state and runtime directories.
 
 Other `deploy.sh` verbs are `start`, `stop`, `restart`, `verify`, `uninstall`
-and `update-ytdlp`. Stop disables boot startup; uninstall removes registration
+and `update-ytdlp`. Start enables the unit and waits for the API. It keeps an
+existing API-ready process even if YouTube is offline, so saved playback can
+continue. Status, install, restart and verify require full lounge/DIAL health.
+Stop disables boot startup; uninstall removes registration
 but preserves releases, dependencies and paired screen identity. Verify kills
 the main process and requires a replacement healthy PID, briefly interrupting
 playback. On the Pi, use the same verbs through the installed controller:
@@ -173,7 +179,7 @@ On the same LAN, select **Van TV** in the YouTube app's Cast menu. Discovery
 needs multicast SSDP UDP 1900 and DIAL TCP **8794**. Alternatively open the Pi's
 status page on port **8795**, then enter its temporary TV code in YouTube's
 Settings → Watch on TV → Enter TV code. TV-code pairing needs internet on both
-devices, not direct phone-to-Pi connectivity. Codes refresh every five minutes.
+devices, not direct phone-to-Pi connectivity. Codes refresh every five minutes when the lounge is connected.
 Chrome's built-in Google Cast button does not discover this receiver.
 
 The status page listens on loopback, the configured LAN address and optional
@@ -193,9 +199,26 @@ its resolver children. Starting another player later does not stop this one.
 
 ## HTTP API, settings and queue
 
-- `GET /health`: supervisor health without pairing codes or identity.
+- `GET /health`: supervisor health without pairing codes or identity. Returns
+  HTTP 200 only if the local API is usable and the lounge is connected; otherwise
+  HTTP 503 with the same status fields. `ok` reports local API readiness (false
+  during shutdown), not YouTube connectivity.
+- Both `/health` and `/api/status` report `lounge: {state, retryAt}`. `backoff`
+  means the receiver is waiting to retry after a failed start, `offline` means
+  it is checking reachability, `waiting` means it is waiting for playback to
+  stop before rechecking, `connecting` means it is starting the lounge,
+  `connected` enables phone casting, and `lost` means it detected sustained
+  network loss and will restart when playback is idle. `retryAt` is the next
+  scheduled retry as an ISO timestamp, or null when no retry is scheduled.
+  Local controls and saved playback work without the lounge. A library
+  termination can interrupt playback and briefly restart the API; the watchdog
+  detects sustained network loss, not a stalled library on a working network.
+- `POST /api/pairing`: requests a fresh phone pairing code. When the lounge is
+  unavailable it returns HTTP 202 with `{requested: false}` and does not start
+  a pairing request.
 - `GET /api/status`: receiver/player state, video, position, duration, pairing
-  status, `audioDelay` in seconds, `speed`, `volume` (`{level, muted}`) and
+  status (including `pairing.available`, true only while the lounge is connected),
+  `audioDelay` in seconds, `speed`, `volume` (`{level, muted}`) and
   `subtitles` (`{enabled, language, available, loading, error}`),
   `quality` (`{selected, options: [{value, label}], loading, error}`), and
   `queue` (`[{key, id, title}]`, title null until supplied or looked up). `played`

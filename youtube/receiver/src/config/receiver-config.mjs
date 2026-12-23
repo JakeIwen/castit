@@ -5,6 +5,8 @@ import { loadLocalConfig } from './local-config.mjs';
 
 const local = loadLocalConfig();
 
+export const LOUNGE_PROBE_URL = 'https://www.youtube.com/generate_204';
+
 export const config = Object.freeze({
   name: 'Van TV',
   lanAddress: process.env.YOUTUBE_CAST_LAN_ADDRESS || local.lanAddress,

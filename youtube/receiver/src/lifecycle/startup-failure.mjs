@@ -1,10 +1,8 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { YouTubeCastReceiverError } from 'yt-cast-receiver';
 
-// Failed starts exit for systemd to retry, but the Pi's systemd (252) has no
-// restart backoff, so a persistent cause (an upstream API change) would restart
-// the receiver every few seconds for days. The wait happens at the start of the
-// next process, before any network or API activity: a failed process exits at
-// once, because the library's own retries keep running inside it.
+// The Pi's systemd has no restart backoff. Local failures wait before exit;
+// failed library starts exit promptly, since upstream retries can outlive start().
 export const STARTUP_FAILURE_KEY = 'startupFailures';
 const FIRST_DELAY_MS = 5_000;
 const MAX_DELAY_MS = 5 * 60_000;
@@ -18,7 +16,10 @@ export function startupRetryDelay(failures) {
 }
 
 export class StartupBackoff {
-  constructor(store, { sleep = ms => new Promise(resolve => setTimeout(resolve, ms)) } = {}) {
+  #writes = Promise.resolve();
+  #loungeFailure;
+
+  constructor(store, { sleep = delay } = {}) {
     this.store = store;
     this.sleep = sleep;
   }
@@ -30,24 +31,46 @@ export class StartupBackoff {
     } catch { return 0; }
   }
 
-  // Waits out the backoff earned by earlier consecutive failures; returns the wait.
-  async wait({ log = console } = {}) {
-    const failures = await this.failures();
-    const delay = startupRetryDelay(failures);
-    if (delay) {
-      log.warn(`${failures} consecutive failed starts; waiting ${Math.round(delay / 1000)} s before starting`);
-      await this.sleep(delay);
+  async wait({ log = console, signal, onWait, failures } = {}) {
+    const count = failures ?? await this.failures();
+    signal?.throwIfAborted();
+    const ms = startupRetryDelay(count);
+    if (ms) {
+      onWait?.(ms);
+      log.warn(`${count} consecutive failed starts; waiting ${Math.round(ms / 1000)} s before retry`);
+      await this.sleep(ms, undefined, { signal });
     }
-    return delay;
+    return ms;
   }
 
-  async failed() {
-    const count = await this.failures() + 1;
-    await this.store.set(STARTUP_FAILURE_KEY, { count }).catch(() => {});
+  #mutate(update) {
+    const operation = this.#writes.then(update);
+    this.#writes = operation.catch(() => {});
+    return operation;
   }
 
-  async succeeded() {
-    if (await this.failures()) await this.store.set(STARTUP_FAILURE_KEY, { count: 0 }).catch(() => {});
+  get settled() { return this.#writes; }
+
+  failed() {
+    return this.#mutate(async () => {
+      const count = await this.failures() + 1;
+      try { await this.store.set(STARTUP_FAILURE_KEY, { count }); } catch {}
+      return count;
+    });
+  }
+
+  recordLoungeFailure() {
+    // Latch before the queued read/write can run, including when a stability read is in flight.
+    return this.#loungeFailure ??= this.failed();
+  }
+
+  succeeded(stillConnected = () => true) {
+    return this.#mutate(async () => {
+      if (this.#loungeFailure || !stillConnected()) return;
+      if (await this.failures() && !this.#loungeFailure && stillConnected()) {
+        try { await this.store.set(STARTUP_FAILURE_KEY, { count: 0 }); } catch {}
+      }
+    });
   }
 }
 

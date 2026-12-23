@@ -4,13 +4,16 @@ import { once } from 'node:events';
 import { createServer, get } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createStatusServer, listenStatus } from '../../src/http/status-server.mjs';
+import { LOUNGE_STATE } from '../../src/lifecycle/lounge-state.mjs';
 import { config } from '../../src/config/receiver-config.mjs';
 import { createPlayerControls, createQueueControls } from '../../src/controls/player-controls.mjs';
 import { PlayerStatus } from '../../src/playback/player.mjs';
 import { playerFixture, VIDEO, SECOND, settleUntil, quiet } from '../playback/player-fixture.mjs';
 
+const healthySnapshot = { ok: true, lounge: { state: LOUNGE_STATE.CONNECTED, retryAt: null } };
+
 test('Status trusts configured hostnames as well as loopback and the LAN address', async t => {
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}) },
   });
   server.listen(0, '127.0.0.1');
@@ -30,7 +33,7 @@ test('Status trusts configured hostnames as well as loopback and the LAN address
 test('Cast route accepts extension and header-less senders, validates ids, reports readiness', async t => {
   const casts = [];
   let ready = true;
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}), refresh: () => true },
     cast: async (videoId, position) => {
       if (!ready) throw new Error('Receiver not running');
@@ -60,7 +63,7 @@ test('Cast route accepts extension and header-less senders, validates ids, repor
 
 test('Cast links resolve ids and timestamps, keep explicit positions and reject ambiguous inputs', async t => {
   const casts = [];
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}) },
     cast: async (videoId, position) => { casts.push([videoId, position]); },
   });
@@ -94,7 +97,7 @@ test('Cast links resolve ids and timestamps, keep explicit positions and reject 
 
 test('Cast and queue accept long shared links but bound URL characters and body bytes', async t => {
   const calls = [];
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}) }, cast: async (...fields) => { calls.push(fields); },
     queue: async (...fields) => { calls.push(fields); return true; },
   });
@@ -120,7 +123,7 @@ test('Cast and queue accept long shared links but bound URL characters and body 
 
 test('Control route runs only known actions from the same origin', async t => {
   const actions = [];
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}), refresh: () => true },
     control: async (action, fields) => { actions.push([action, fields]); return true; },
   });
@@ -154,7 +157,7 @@ test('Next responds during unresolved loads and repeated navigation keeps only t
   } } });
   t.after(() => player.endSession());
   const controls = createPlayerControls(player);
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}) }, control: (action, fields) => controls[action](fields),
   });
   server.listen(0, '127.0.0.1');
@@ -224,7 +227,7 @@ test('Audio delay HTTP controls validate finite seconds and expose the current s
 
 test('Status serves code locally, keeps health code-free and rejects cross-origin refresh', async t => {
   let refreshes = 0;
-  const server = await createStatusServer({ snapshot: () => ({ ok: true, receiver: 'running', player: 'IDLE' }),
+  const server = await createStatusServer({ snapshot: () => ({ ...healthySnapshot, receiver: 'running', player: 'IDLE' }),
     pairing: { snapshot: () => ({ code: '123 456 789 012' }), refresh: () => { refreshes++; return true; } },
   });
   server.listen(0, '127.0.0.1');
@@ -255,7 +258,7 @@ test('Status serves code locally, keeps health code-free and rejects cross-origi
 
 test('Queue route validates actions and fields before reaching the queue', async t => {
   const calls = [];
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}) },
     queue: async (action, fields) => { calls.push([action, fields]); return action !== 'remove'; },
   });
@@ -371,7 +374,7 @@ test('Queue HTTP actions reorder upcoming videos, expose played history and repl
 
 test('Control route parses speed, volume and mute fields', async t => {
   const calls = [];
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}) },
     control: async (action, fields) => { calls.push([action, fields]); return true; },
   });
@@ -411,7 +414,7 @@ test('Subtitle HTTP controls validate fields, preserve language when disabled an
 test('Cast and queue extract the first video from shared text without changing queue start positions', async t => {
   const casts = [];
   const additions = [];
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}) }, cast: async (...fields) => { casts.push(fields); },
     queue: async (action, fields) => { additions.push([action, fields]); return true; },
   });
@@ -448,7 +451,7 @@ test('Cast and queue extract the first video from shared text without changing q
 
 test('Cast and queue link errors include trimmed previews capped at 60 characters', async t => {
   const calls = [];
-  const server = await createStatusServer({ snapshot: () => ({ ok: true }),
+  const server = await createStatusServer({ snapshot: () => healthySnapshot,
     pairing: { snapshot: () => ({}) }, cast: async (...fields) => { calls.push(fields); },
     queue: async (...fields) => { calls.push(fields); return true; },
   });
@@ -480,14 +483,14 @@ test('An unassigned extra status address retries without delaying the required l
     const { port } = reservation.address();
     await new Promise(resolve => reservation.close(resolve));
     const warnings = [];
-    const close = await listenStatus({ snapshot: () => ({ ok: true }), pairing: {} },
+    const close = await listenStatus({ snapshot: () => healthySnapshot, pairing: {} },
       { addresses: ['127.0.0.1'], extraAddresses: ['198.51.100.253'], port,
         retryMs: 20, log: { warn: message => warnings.push(message) } });
     t.after(close);
     await settleUntil(() => warnings.length > 0);
     assert.match(warnings[0], /198\.51\.100\.253.*EADDRNOTAVAIL.*retrying/);
     const response = await fetch(`http://127.0.0.1:${port}/health`);
-    assert.deepEqual([response.status, await response.json()], [200, { ok: true }]);
+    assert.deepEqual([response.status, await response.json()], [200, healthySnapshot]);
     await settleUntil(() => warnings.length > 1);
     await close();
     const count = warnings.length;
@@ -504,7 +507,7 @@ test('An extra status listener recovers after a bind failure, deduplicates addre
     t.after(() => new Promise(resolve => blocker.close(resolve)));
     const { port } = blocker.address();
     const warnings = [];
-    const close = await listenStatus({ snapshot: () => ({ ok: true }), pairing: {} },
+    const close = await listenStatus({ snapshot: () => healthySnapshot, pairing: {} },
       { addresses: [], extraAddresses: ['127.0.0.1', '127.0.0.1'], port,
         retryMs: 20, log: { warn: message => warnings.push(message) } });
     t.after(close);
@@ -517,7 +520,7 @@ test('An extra status listener recovers after a bind failure, deduplicates addre
       catch { await delay(10); }
     }
     assert.ok(response, 'extra listener never recovered');
-    assert.deepEqual([response.status, await response.json()], [200, { ok: true }]);
+    assert.deepEqual([response.status, await response.json()], [200, healthySnapshot]);
     const count = warnings.length;
     await delay(80);
     assert.equal(warnings.length, count);
@@ -531,7 +534,7 @@ test('Required status bind failures still fail startup and close earlier require
   await once(reservation, 'listening');
   const { port } = reservation.address();
   await new Promise(resolve => reservation.close(resolve));
-  await assert.rejects(listenStatus({ snapshot: () => ({ ok: true }), pairing: {} },
+  await assert.rejects(listenStatus({ snapshot: () => healthySnapshot, pairing: {} },
     { addresses: ['127.0.0.1', '198.51.100.253'], extraAddresses: [], port }), { code: 'EADDRNOTAVAIL' });
   reservation.listen(port, '127.0.0.1');
   await once(reservation, 'listening');
