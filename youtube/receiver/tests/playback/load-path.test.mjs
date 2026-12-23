@@ -261,3 +261,19 @@ test('A crashed player is closed and replaced rather than reused', async t => {
   assert.equal(instances.length, 2);
   assert.equal(player.video.id, SECOND.id);
 });
+
+test('Failure logs the phase and only allowlisted reasons', async t => {
+  for (const [message, expected] of [
+    ['mpv IPC startup timeout', 'Video playback failed in mpv_start: mpv IPC startup timeout'],
+    ['private https://example.invalid/title', 'Video playback failed in mpv_start'],
+  ]) {
+    const logs = [];
+    const mpv = new FakeMpv();
+    mpv.start = async () => { throw new Error(message); };
+    const { player } = playerFixture({ createMpv: () => mpv,
+      log: { warn: line => logs.push(line), info() {} } });
+    t.after(() => player.endSession());
+    assert.equal(await player.play(VIDEO), false);
+    assert.deepEqual(logs, [expected]);
+  }
+});

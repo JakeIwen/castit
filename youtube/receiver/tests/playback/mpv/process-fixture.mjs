@@ -23,4 +23,9 @@ const server = createServer(socket => {
     }
   });
 });
-server.listen(socketPath);
+if (process.env.FIXTURE_EXIT === '1') process.exit(1);
+if (process.env.FIXTURE_NEVER_LISTEN !== '1') {
+  setTimeout(() => server.listen(socketPath), Number(process.env.FIXTURE_LISTEN_DELAY || 0));
+} else {
+  setInterval(() => {}, 1000);
+}

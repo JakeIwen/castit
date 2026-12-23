@@ -11,15 +11,15 @@ import { playback, watchUrl } from '../../../src/config/receiver-config.mjs';
 const ID = 'abcdefghijk';
 const fixture = fileURLToPath(new URL('./process-fixture.mjs', import.meta.url));
 
-async function start(t) {
+async function start(t, { startTimeoutMs, fixtureEnv = {}, expectFailure = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'mpv-test-'));
-  const mpv = new MpvProcess({ runtimeDirectory: directory, spawnProcess: (command, args, options) => {
+  const mpv = new MpvProcess({ runtimeDirectory: directory, startTimeoutMs, spawnProcess: (command, args, options) => {
     assert.equal(command, playback.mpv);
     assert.ok(args.includes(`--ytdl-format=${playback.format}`));
-    return spawn(process.execPath, [fixture, ...args], options);
+    return spawn(process.execPath, [fixture, ...args], { ...options, env: { ...options.env, ...fixtureEnv } });
   } });
   t.after(async () => { await mpv.close(); await rm(directory, { recursive: true, force: true }); });
-  await mpv.start();
+  if (!expectFailure) await mpv.start();
   return { mpv, directory };
 }
 
@@ -61,4 +61,21 @@ test('mpv load errors and crashes reject and close the abandoned process', async
     await assert.rejects(mpv.load(ID, 0), /could not load|disconnected/);
     assert.deepEqual(await readdir(directory), []);
   }
+});
+
+test('Startup permits a delayed socket within the injected deadline', async t => {
+  const { mpv } = await start(t, { startTimeoutMs: 1000, fixtureEnv: { FIXTURE_LISTEN_DELAY: '200' } });
+  await mpv.load(ID, 0);
+});
+
+test('Startup times out when the socket never listens', async t => {
+  const { mpv } = await start(t, { startTimeoutMs: 150, fixtureEnv: { FIXTURE_NEVER_LISTEN: '1' }, expectFailure: true });
+  await assert.rejects(mpv.start(), /mpv IPC startup timeout/);
+});
+
+test('Startup fails promptly when the child exits', async t => {
+  const { mpv } = await start(t, { startTimeoutMs: 2000, fixtureEnv: { FIXTURE_EXIT: '1' }, expectFailure: true });
+  const began = Date.now();
+  await assert.rejects(mpv.start(), /mpv failed to start/);
+  assert.ok(Date.now() - began < 1500);
 });

@@ -68,6 +68,8 @@ export const subtitleStyle = Object.freeze({
 // yt-dlp needs Node >= 22 or Deno for YouTube's JS challenges; the venv ships Deno.
 export const playback = Object.freeze({
   mpv: '/usr/bin/mpv',
+  // Cold SD starts under memory pressure took 5–7 s on Pi 4 while yt-dlp ran.
+  mpvStartTimeoutMs: 20_000,
   mpvStopGraceMs: 500,
   ytdlp: join(config.installDirectory, 'venv/bin/yt-dlp'),
   nice: '/usr/bin/nice',

@@ -8,9 +8,10 @@ import { MpvIpc } from './ipc.mjs';
 import { signalGroup } from '../../host/process-command.mjs';
 
 export class MpvProcess extends EventEmitter {
-  constructor({ spawnProcess = spawn, runtimeDirectory = config.runtimeDirectory } = {}) {
+  constructor({ spawnProcess = spawn, runtimeDirectory = config.runtimeDirectory,
+    startTimeoutMs = playback.mpvStartTimeoutMs } = {}) {
     super();
-    Object.assign(this, { spawnProcess, runtimeDirectory });
+    Object.assign(this, { spawnProcess, runtimeDirectory, startTimeoutMs });
   }
 
   async start(signal) {
@@ -30,7 +31,7 @@ export class MpvProcess extends EventEmitter {
       this.child.once('exit', resolve);
       this.child.once('error', resolve);
     });
-    const deadline = Date.now() + 5000;
+    const deadline = Date.now() + this.startTimeoutMs;
     while (Date.now() < deadline) {
       signal?.throwIfAborted();
       if (this.closing || this.failure || this.child.exitCode !== null) throw new Error('mpv failed to start');

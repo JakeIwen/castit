@@ -1,4 +1,15 @@
+import { CommandTimeoutError } from '../host/process-command.mjs';
+
 const PHASES = ['handoff', 'wake', 'mpv_start', 'resolve', 'load'];
+const SAFE_FAILURES = new Set([
+  'mpv IPC startup timeout', 'mpv failed to start', 'mpv could not load video',
+  'Video load timeout', 'mpv disconnected during load', 'mpv command timeout', 'mpv connect timeout',
+]);
+
+export function playbackFailureReason(error) {
+  if (error instanceof CommandTimeoutError) return 'command timeout';
+  return SAFE_FAILURES.has(error?.message) ? error.message : null;
+}
 
 // Durations overlap; total is elapsed time, not the sum of the phases.
 export class LoadTiming {
@@ -11,6 +22,7 @@ export class LoadTiming {
   async measure(name, operation) {
     const started = this.now();
     try { return await operation(); }
+    catch (error) { this.failedPhase ??= name; throw error; }
     finally { this.durations[name] = this.now() - started; }
   }
 

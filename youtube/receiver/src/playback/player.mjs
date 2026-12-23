@@ -7,7 +7,7 @@ import { CommandTimeoutError } from '../host/process-command.mjs';
 import { isVideoId } from '../youtube/video-id.mjs';
 import { normalizeVideoTitle, isPlaceholderTitle } from '../youtube/video-title.mjs';
 import { CastQueue } from '../queue/cast-queue.mjs';
-import { LoadTiming } from './load-timing.mjs';
+import { LoadTiming, playbackFailureReason } from './load-timing.mjs';
 import { LoadProgress } from './load-progress.mjs';
 import { StreamResolver } from './stream-resolver.mjs';
 import { SubtitlePlayback } from './subtitle-playback.mjs';
@@ -144,13 +144,16 @@ export class MpvPlayer extends Player {
     let outcome = 'failed';
     try {
       const quality = await this.qualityPlayback.forVideo(signal);
-      const resolving = timing.measure('resolve', () => (this.videoStore ?? this.resolver)
-        .resolve(video.id, { signal, language: this.subtitleLanguage, quality }))
-        .catch(error => {
+      const resolving = timing.measure('resolve', async () => {
+        try {
+          return await (this.videoStore ?? this.resolver)
+            .resolve(video.id, { signal, language: this.subtitleLanguage, quality });
+        } catch (error) {
           signal.throwIfAborted();
           if (error instanceof CommandTimeoutError) throw error;
           return null;
-        }).finally(() => progress.resolved());
+        }
+      }).finally(() => progress.resolved());
       const wake = timing.measure('wake', () => this.room.beforeVideo(signal));
       const starting = timing.measure('handoff', () => this.handoff({ signal })).then(() =>
         timing.measure('mpv_start', async () => {
@@ -191,10 +194,13 @@ export class MpvPlayer extends Player {
       if (!stream?.local) this.prefetch.start(signal);
       outcome = 'loaded';
       return true;
-    } catch {
+    } catch (error) {
       outcome = signal.aborted ? 'cancelled' : 'failed';
       // Neither extractor output nor sender metadata belongs in the journal.
-      if (!signal.aborted) this.log.warn('Video playback failed');
+      if (!signal.aborted) {
+        const reason = playbackFailureReason(error);
+        this.log.warn(`Video playback failed${timing.failedPhase ? ` in ${timing.failedPhase}` : ''}${reason ? `: ${reason}` : ''}`);
+      }
       if (this.mpv === mpv) await this.release();
       else await this.pendingPreparation;
       return false;
