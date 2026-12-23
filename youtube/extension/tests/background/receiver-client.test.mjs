@@ -80,6 +80,20 @@ test('status loading retains only valid phase and timing fields, with older rece
   }
 });
 
+test('status rejects only the optional lounge field if its shape is malformed', () => {
+  const retryAt = '2026-12-22T19:00:00.000Z';
+  for (const state of ['backoff', 'offline', 'waiting', 'connecting', 'connected', 'lost']) {
+    const lounge = { state, retryAt: ['backoff', 'offline'].includes(state) ? retryAt : null };
+    assert.deepEqual(decodeStatus({ ...defaultStatus, lounge: { ...lounge, extra: 'discard' } }).lounge, lounge);
+  }
+  for (const lounge of [undefined, null, [], 'offline', {}, { state: 'offline' },
+    { state: 'unknown', retryAt }, { state: 'toString', retryAt }, { state: 'offline', retryAt: 42 }]) {
+    const status = decodeStatus({ ...defaultStatus, lounge });
+    assert.equal(status.lounge, null);
+    assert.equal(status.ok, defaultStatus.ok);
+  }
+});
+
 test('status preserves explicit Next availability and treats missing or malformed values as unknown', () => {
   for (const canPlayNext of [true, false]) {
     assert.equal(decodeStatus({ ...defaultStatus, canPlayNext }).canPlayNext, canPlayNext);

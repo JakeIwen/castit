@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeStatus } from '../../background/receiver-client.mjs';
-import { playbackMessageModel } from '../../popup/playback-messages.mjs';
+import { PlaybackMessages, playbackMessageModel } from '../../popup/playback-messages.mjs';
+import { loungeNotice } from '../../popup/state.mjs';
 import { defaultStatus } from '../background/receiver-fixture.mjs';
 
 const measurements = {
@@ -53,4 +54,47 @@ test('missing support, unavailable measurements and unreachable receivers have d
   assert.match(waiting.text, /Waiting/);
   assert.match(playbackMessageModel(null).text, /unreachable/);
   assert.equal(playbackMessageModel(undefined).warning, false);
+});
+
+test('lounge warnings explain each state and are absent when connected or unsupported', () => {
+  const unreachable = "YouTube unreachable: phones can't cast; saved videos and this remote still work. Retrying.";
+  for (const [state, text] of Object.entries({ offline: unreachable, lost: unreachable,
+    backoff: 'Connecting to YouTube…', connecting: 'Connecting to YouTube…',
+    waiting: 'YouTube reachable; connecting when playback stops.', connected: '' })) {
+    assert.equal(loungeNotice(decodeStatus({ ...defaultStatus, lounge: { state, retryAt: null } })), text);
+  }
+  assert.equal(loungeNotice(decodeStatus(defaultStatus)), '');
+});
+
+function makeNode() {
+  const attributes = new Map();
+  const classes = new Set();
+  return {
+    textContent: '', hidden: false, children: [],
+    append(...nodes) { this.children.push(...nodes); },
+    getAttribute: key => attributes.get(key),
+    setAttribute: (key, value) => attributes.set(key, value),
+    classList: { contains: key => classes.has(key), toggle: (key, on) => on ? classes.add(key) : classes.delete(key) },
+  };
+}
+
+test('Info counts one lounge warning alongside buffering and quality, then clears it on recovery', () => {
+  let details;
+  const before = { ownerDocument: { createElement: makeNode }, before: node => { details = node; } };
+  const messages = new PlaybackMessages({ before, notice: makeNode(), historyNotice: makeNode() });
+  const [summary, content] = details.children;
+  const [, label] = summary.children;
+  const [lounge, , explanation, , quality] = content.children;
+  const status = decodeStatus({ ...defaultStatus, diagnostics: { ...measurements, buffering: true },
+    quality: { selected: 'auto', options: [{ value: 'auto', label: 'Auto' }], loading: false, error: true },
+    lounge: { state: 'offline', retryAt: null } });
+  messages.render(status);
+  assert.equal(label.textContent, 'Info · 3 warnings');
+  assert.equal(lounge.hidden, false);
+  assert.match(lounge.textContent, /YouTube unreachable/);
+  assert.match(explanation.textContent, /Buffering/);
+  assert.match(quality.textContent, /Quality change failed/);
+  messages.render({ ...status, lounge: { state: 'connected', retryAt: null } });
+  assert.equal(label.textContent, 'Info · 2 warnings');
+  assert.equal(lounge.hidden, true);
 });

@@ -26,6 +26,10 @@ globalThis.VAN_TV_CONFIG = Object.freeze({
   historyReason: Object.freeze({
     signedOut: 'signed-out', rejectedFile: 'rejected-file', error: 'error',
   }),
+  loungeState: Object.freeze({
+    backoff: 'backoff', offline: 'offline', waiting: 'waiting',
+    connecting: 'connecting', connected: 'connected', lost: 'lost',
+  }),
   player: Object.freeze({
     idle: 'IDLE', loading: 'LOADING', playing: 'PLAYING',
     paused: 'PAUSED', stopped: 'STOPPED',

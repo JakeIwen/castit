@@ -1,5 +1,6 @@
 import { diagnosticReason } from '../playback/diagnostics.mjs';
 import { playbackSourceLabel } from './saved-state.mjs';
+import { loungeNotice } from './state.mjs';
 import { setAttribute, setClass, setProperty, setText } from './dom-state.mjs';
 
 const explanations = Object.freeze({
@@ -51,7 +52,9 @@ export class PlaybackMessages {
     this.measurements.className = 'playback-measurements';
     this.quality = document.createElement('p');
     this.source = document.createElement('p');
-    content.append(this.source, this.explanation, this.measurements, this.quality, notice, historyNotice);
+    this.lounge = document.createElement('div');
+    this.lounge.className = 'playback-lounge-warning';
+    content.append(this.lounge, this.source, this.explanation, this.measurements, this.quality, notice, historyNotice);
     this.details.append(summary, content);
     before.before(this.details);
     this.render(undefined);
@@ -71,7 +74,10 @@ export class PlaybackMessages {
     setProperty(this.source, 'hidden', !source);
     const qualityMissing = Boolean(status?.ok && !status.quality);
     const qualityFailed = Boolean(status?.quality?.error);
-    const warnings = Number(view.warning) + Number(qualityMissing || qualityFailed)
+    const loungeWarning = loungeNotice(status);
+    setText(this.lounge, loungeWarning);
+    setProperty(this.lounge, 'hidden', !loungeWarning);
+    const warnings = Number(Boolean(loungeWarning)) + Number(view.warning) + Number(qualityMissing || qualityFailed)
       + Number(this.noticeWarning) + Number(Boolean(this.historyNotice.textContent));
     setText(this.symbol, warnings ? '⚠' : 'ⓘ');
     setText(this.label, warnings ? `Info · ${warnings} warning${warnings === 1 ? '' : 's'}` : 'Info');

@@ -1,6 +1,20 @@
 import '../config.js';
 
-const { player, control, historyReason, loadingPhase } = globalThis.VAN_TV_CONFIG;
+const { player, control, historyReason, loadingPhase, loungeState } = globalThis.VAN_TV_CONFIG;
+const loungeUnavailable = "YouTube unreachable: phones can't cast; saved videos and this remote still work. Retrying.";
+const loungeConnecting = 'Connecting to YouTube…';
+const loungeNotices = Object.freeze({
+  [loungeState.offline]: loungeUnavailable,
+  [loungeState.lost]: loungeUnavailable,
+  [loungeState.backoff]: loungeConnecting,
+  [loungeState.connecting]: loungeConnecting,
+  [loungeState.waiting]: 'YouTube reachable; connecting when playback stops.',
+});
+
+export function loungeNotice(status) {
+  const state = status?.lounge?.state;
+  return Object.hasOwn(loungeNotices, state) ? loungeNotices[state] : '';
+}
 const loadingLabels = Object.freeze({
   [loadingPhase.resolve]: 'Finding the stream',
   [loadingPhase.start]: 'Starting the player',

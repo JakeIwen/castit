@@ -10,13 +10,14 @@ const states = Object.values(config.player);
 const actions = Object.values(config.control);
 const queueActions = Object.values(config.queue);
 const loadingPhases = Object.values(config.loadingPhase);
+const loungeStates = Object.values(config.loungeState);
 const isFiniteNumber = value => typeof value === 'number' && Number.isFinite(value);
 
 /** @typedef {{key: number, id: string, title: string|null}} QueueEntry */
 /** @typedef {{phase: 'resolve'|'start'|'buffer', elapsed: number, expected: number|null}} LoadingProgress */
 /** @typedef {{ok: boolean, player: string, video: {id: string, title: string}|null,
  * position: number, duration: number, audioDelay: number|null, speed: number|null,
- * loading: LoadingProgress|null, source: string|null,
+ * loading: LoadingProgress|null, lounge: {state: string, retryAt: string|null}|null, source: string|null,
  * download: import('../playback/video-store.mjs').Download|null, library: {available: boolean}|null,
  * diagnostics: import('../../receiver/src/playback/diagnostics.mjs').PlaybackDiagnostics|null,
  * quality: {selected: string, options: {value: string, label: string}[], loading: boolean, error: boolean}|null,
@@ -80,6 +81,13 @@ function decodeLoading(value) {
   return { phase, elapsed, expected };
 }
 
+function decodeLounge(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value) || !loungeStates.includes(value.state)
+      || (value.retryAt !== null && typeof value.retryAt !== 'string')) return null;
+  const { state, retryAt } = value;
+  return { state, retryAt };
+}
+
 function subtitleFields(fields) {
   const { enabled, language } = fields ?? {};
   if ((enabled === undefined && language === undefined)
@@ -101,7 +109,7 @@ export function decodeStatus(value) {
   const speed = isFiniteNumber(value.speed) ? value.speed : null;
   return { ok, player, video, position, duration, audioDelay, speed,
     canPlayNext: typeof value.canPlayNext === 'boolean' ? value.canPlayNext : null,
-    loading: decodeLoading(value.loading),
+    loading: decodeLoading(value.loading), lounge: decodeLounge(value.lounge),
     source: decodeSource(value.source), download: decodeDownload(value.download),
     library: decodeLibraryAvailability(value.library),
     diagnostics: decodeDiagnostics(value.diagnostics),

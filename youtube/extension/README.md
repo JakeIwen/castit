@@ -100,7 +100,9 @@ history by removing that file, regardless of the browser used to create it.
   blank or duration-only thumbnail labels. Titles are plain text capped at 200
   characters; older receivers can ignore the optional field.
 - **Info** expands playback diagnostics, action messages and watch-history issues.
-  A warning symbol remains visible when collapsed. Buffering is confirmed from
+  A warning symbol remains visible when collapsed. If YouTube is unreachable or
+  reconnecting, Info explains why phones can't cast while the remote and saved
+  videos remain usable. Buffering is confirmed from
   mpv; bandwidth is described as a suspicion only after repeated low-rate samples.
   Rendering/decoding drops and unknown buffering causes have separate messages.
   Measurements show buffered seconds, incoming rate and estimated demand. Older

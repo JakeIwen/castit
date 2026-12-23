@@ -1,5 +1,7 @@
 const element = id => document.getElementById(id);
+const code = element('code');
 const refresh = element('refresh');
+let pairingAvailable = true;
 const linkForm = element('link-form');
 const linkInput = element('youtube-link');
 let linkMessage = '';
@@ -102,6 +104,17 @@ function renderPlayed(played = []) {
   element('played-empty').hidden = played.length > 0;
 }
 
+function renderPairing(pairing) {
+  pairingAvailable = pairing?.available !== false;
+  const text = !pairingAvailable ? 'Phone pairing unavailable while YouTube is unreachable'
+    : pairing?.code || (!pairing || pairing.error ? 'Unavailable' : 'Requesting code…');
+  if (code.textContent !== text) code.textContent = text;
+  code.classList.toggle('pairing-unavailable', !pairingAvailable);
+  element('message').textContent = pairing ? (pairingAvailable && pairing.error) || linkMessage
+    : 'Cannot reach Van TV. Retrying…';
+  refresh.disabled = !pairingAvailable || Boolean(pairing?.requesting);
+}
+
 async function update() {
   try {
     const response = await fetch('/api/status', { cache: 'no-store' });
@@ -123,17 +136,13 @@ async function update() {
     renderSubtitles(data.subtitles);
     renderQueue(data.queue);
     renderPlayed(data.played);
-    element('code').textContent = data.pairing.code || (data.pairing.error ? 'Unavailable' : 'Requesting code…');
-    element('message').textContent = data.pairing.error || linkMessage;
-    refresh.disabled = data.pairing.requesting;
+    renderPairing(data.pairing);
   } catch {
     receiverReady = false;
     renderQuality(null);
     renderSubtitles(null);
     element('receiver').textContent = 'Offline';
-    element('code').textContent = 'Unavailable';
-    element('message').textContent = 'Cannot reach Van TV. Retrying…';
-    refresh.disabled = false;
+    renderPairing(null);
   }
 }
 
@@ -202,12 +211,16 @@ element('subtitle-form').addEventListener('submit', event => {
 });
 
 refresh.addEventListener('click', async () => {
+  if (refresh.disabled) return;
   refresh.disabled = true;
   try {
     const response = await fetch('/api/pairing', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     if (!response.ok) throw new Error('Refresh failed');
     await update();
-  } catch { element('message').textContent = 'Cannot request a new code'; refresh.disabled = false; }
+  } catch {
+    if (pairingAvailable) element('message').textContent = 'Cannot request a new code';
+    refresh.disabled = !pairingAvailable;
+  }
 });
 for (const button of document.querySelectorAll('button[data-action]')) {
   button.addEventListener('click', async () => {
