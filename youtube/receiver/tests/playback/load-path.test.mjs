@@ -4,6 +4,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import { MpvProcess } from '../../src/playback/mpv/process.mjs';
 import { LoadTiming } from '../../src/playback/load-timing.mjs';
@@ -146,10 +147,12 @@ test('New play cancels every old independent phase and awaits their cleanup', as
   };
   const resolve = pending('resolve');
   const handoff = pending('handoff');
+  const logs = [];
   const { player, instances } = playerFixture({
     resolver: { resolve: (_id, { signal }) => resolve(signal) },
     room: { beforeVideo: pending('wake'), afterPlayback() {}, cancelPending() {}, endSession() {} },
     handoff: ({ signal }) => handoff(signal),
+    log: { warn: line => logs.push(line), info: line => logs.push(line) },
   });
   t.after(() => player.endSession());
   const old = player.play(VIDEO);
@@ -161,6 +164,9 @@ test('New play cancels every old independent phase and awaits their cleanup', as
   assert.deepEqual(cancelled, started);
   assert.equal(instances[0].closed, true);
   assert.equal(player.video.id, SECOND.id);
+  assert.match(logs[0], /outcome=cancelled$/);
+  assert.match(logs[1], /outcome=loaded path=hook$/);
+  assert.equal(logs.length, 2);
 });
 
 test('Handoff failure aborts screen wake and resolution and prevents mpv startup', async () => {
@@ -291,12 +297,19 @@ async function realMpvPlayer(t, action) {
     spawnProcess: (_command, args, options) => spawn(process.execPath, [fixture, ...args],
       { ...options, env: { ...options.env, FIXTURE_ACTION: action } }) });
   const command = mpv.command.bind(mpv);
-  mpv.command = (argv, options) => command(argv, argv[0] === 'loadfile' ? { timeoutMs: 100 } : options);
+  const loadAcknowledged = gate();
+  // Stop only once the child has received loadfile, regardless of how long startup took.
+  mpv.command = (argv, options) => {
+    if (argv[0] !== 'loadfile') return command(argv, options);
+    const result = command(argv, action === 'timeout' ? { timeoutMs: 100 } : options);
+    void result.then(loadAcknowledged.resolve, () => {});
+    return result;
+  };
   const logs = [];
-  const { player } = playerFixture({ createMpv: () => mpv,
+  const { player, events } = playerFixture({ createMpv: () => mpv,
     log: { warn: line => logs.push(line), info: line => logs.push(line) } });
   t.after(async () => { await player.endSession(); await rm(directory, { recursive: true, force: true }); });
-  return { player, mpv, logs };
+  return { player, mpv, logs, events, loadAcknowledged: loadAcknowledged.promise };
 }
 
 test('Real mpv load failures report phase and safe cause', async t => {
@@ -304,32 +317,80 @@ test('Real mpv load failures report phase and safe cause', async t => {
     ['disconnect', 'mpv disconnected during load'],
     ['error', 'mpv could not load video'],
     ['timeout', 'mpv command timeout'],
+    ['private-error', null],
   ]) {
     await t.test(action, async t => {
       const { player, logs } = await realMpvPlayer(t, action);
       assert.equal(await player.play(VIDEO), false);
-      assert.ok(logs.includes(`Video playback failed in load: ${reason}`), logs.join('\n'));
+      assert.deepEqual(logs.filter(line => !line.startsWith('Video load timing')),
+        [`Video playback failed in load${reason ? `: ${reason}` : ''}`]);
       assert.ok(logs.some(line => line.includes('outcome=failed')), logs.join('\n'));
-      assert.ok(!logs.includes('mpv playback ended unexpectedly'));
     });
   }
+});
+
+test('Real mpv file-loaded followed by end-file error in one IPC write is a failed load', async t => {
+  const { player, mpv, logs, events } = await realMpvPlayer(t, 'load-then-error');
+  assert.equal(await player.play(VIDEO), false);
+  assert.equal(player.status, PlayerStatus.STOPPED);
+  assert.ok(!events.includes(PlayerStatus.PLAYING));
+  assert.equal(player.video, null);
+  await mpv.exit;
+  assert.ok(logs.includes('Video playback failed in load: mpv could not load video'), logs.join('\n'));
+  assert.ok(logs.some(line => line.includes('outcome=failed')), logs.join('\n'));
+  assert.ok(!logs.includes('mpv playback ended unexpectedly'));
+});
+
+test('mpv disconnect during pending resolution initiates cleanup without opening the gate', async t => {
+  const resolution = gate();
+  const resolving = gate();
+  const prepared = gate();
+  const mpv = new FakeMpv();
+  const command = mpv.command.bind(mpv);
+  mpv.command = async argv => {
+    await command(argv);
+    if (argv[0] === 'set_property' && argv[1] === 'speed') prepared.resolve();
+  };
+  const logs = [];
+  const { player } = playerFixture({ createMpv: () => mpv,
+    resolver: { resolve: (_id, { signal }) => {
+      resolving.resolve();
+      return Promise.race([resolution.promise, untilAborted(signal, () => {})]);
+    } },
+    log: { warn: line => logs.push(line), info: line => logs.push(line) } });
+  t.after(async () => { resolution.resolve(null); await player.endSession(); });
+  const playing = player.play(VIDEO);
+  await Promise.all([resolving.promise, prepared.promise]);
+  mpv.emit('disconnect');
+  assert.equal(mpv.closed, true, 'disconnect must close mpv immediately, before resolution settles');
+  const result = await Promise.race([
+    playing, delay(5000, undefined, { ref: false }).then(() => assert.fail('load did not settle after disconnect')),
+  ]);
+  assert.equal(result, false);
+  assert.equal(mpv.loaded, undefined);
+  assert.equal(player.status, PlayerStatus.STOPPED);
+  assert.ok(logs.includes('Video playback failed in resolve: mpv disconnected during load'), logs.join('\n'));
+  assert.ok(logs.some(line => line.includes('outcome=failed')), logs.join('\n'));
+  assert.ok(!logs.includes('mpv playback ended unexpectedly'));
 });
 
 test('Real mpv disconnect after load retains unexpected-end handling', async t => {
   const { player, mpv, logs } = await realMpvPlayer(t, 'load');
   assert.equal(await player.play(VIDEO), true);
   await mpv.close();
-  await settleUntil(() => logs.includes('mpv playback ended unexpectedly'));
+  await settleUntil(() => player.status === PlayerStatus.STOPPED);
+  assert.equal(player.video, null);
   assert.ok(logs.some(line => line.includes('outcome=loaded')));
+  assert.deepEqual(logs.filter(line => !line.startsWith('Video load timing')), ['mpv playback ended unexpectedly']);
 });
 
-test('User stop during real mpv load remains cancellation', async t => {
-  const { player, mpv, logs } = await realMpvPlayer(t, 'hold');
+test('User stop during real mpv load remains cancellation', { timeout: 30_000 }, async t => {
+  const { player, logs, loadAcknowledged } = await realMpvPlayer(t, 'hold');
   const playing = player.play(VIDEO);
-  await settleUntil(() => mpv.listenerCount('event') >= 2);
+  await Promise.race([loadAcknowledged, playing.then(() => assert.fail('play settled before the user stopped it'))]);
   await player.stop();
   assert.equal(await playing, false);
+  assert.equal(player.status, PlayerStatus.STOPPED);
   assert.ok(logs.some(line => line.includes('outcome=cancelled')), logs.join('\n'));
-  assert.ok(!logs.some(line => line.startsWith('Video playback failed')), logs.join('\n'));
-  assert.ok(!logs.includes('mpv playback ended unexpectedly'));
+  assert.deepEqual(logs.filter(line => !line.startsWith('Video load timing')), []);
 });

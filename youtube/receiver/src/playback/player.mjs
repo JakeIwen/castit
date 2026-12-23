@@ -7,7 +7,7 @@ import { CommandTimeoutError } from '../host/process-command.mjs';
 import { isVideoId } from '../youtube/video-id.mjs';
 import { normalizeVideoTitle, isPlaceholderTitle } from '../youtube/video-title.mjs';
 import { CastQueue } from '../queue/cast-queue.mjs';
-import { LoadTiming, playbackFailureReason } from './load-timing.mjs';
+import { LoadTiming, MPV_LOAD_FAILURE, playbackFailureReason } from './load-timing.mjs';
 import { LoadProgress } from './load-progress.mjs';
 import { StreamResolver } from './stream-resolver.mjs';
 import { SubtitlePlayback } from './subtitle-playback.mjs';
@@ -141,9 +141,14 @@ export class MpvPlayer extends Player {
     void this.segments(video.id, { signal }).then(segments => {
       if (this.mpv === mpv && !signal.aborted) this.skipper = new SponsorSkipper(segments);
     }).catch(() => {});
-    let outcome = 'failed';
-    // During loading, mpv.load owns errors so teardown cannot mask their cause.
-    let loaded = false;
+    let outcome;
+    let failure;
+    const fail = reason => {
+      if (outcome) return this.failedPlayback();
+      // Record the cause before stop aborts the load, even if mpv just sent file-loaded.
+      failure = { reason };
+      return this.failedPlayback({ duringLoad: true });
+    };
     try {
       const quality = await this.qualityPlayback.forVideo(signal);
       const resolving = timing.measure('resolve', async () => {
@@ -163,13 +168,14 @@ export class MpvPlayer extends Player {
           await mpv.start(signal);
           signal.throwIfAborted();
           mpv.on('event', event => {
-            if (this.mpv === mpv && !signal.aborted &&
-                (loaded || event.event !== 'end-file' || event.reason !== 'error')) {
-              void this.onMpvEvent(event, mpv).catch(() => this.log.warn('mpv state update failed'));
+            if (this.mpv === mpv && !signal.aborted) {
+              void this.onMpvEvent(event, mpv, fail).catch(() => this.log.warn('mpv state update failed'));
             }
           });
-          mpv.on('disconnect', () => {
-            if (loaded && this.mpv === mpv && !signal.aborted) void this.failedPlayback();
+          mpv.on('disconnect', closingFailure => {
+            if (this.mpv === mpv && !signal.aborted) {
+              void fail(closingFailure ? closingFailure.reason : MPV_LOAD_FAILURE.DISCONNECT);
+            }
           });
           // An earlier stop can finish during this load; LOADING is not a
           // startup-default guard. Seed both values before any observations.
@@ -192,18 +198,19 @@ export class MpvPlayer extends Player {
       progress.buffering();
       await timing.measure('load', () => mpv.load(video.id, position, signal, stream));
       signal.throwIfAborted();
-      loaded = true;
       this.playbackDiagnostics.start(mpv, signal);
       this.subtitlePlayback.loaded(mpv, video.id, signal, stream, quality);
       if (!stream?.local) this.prefetch.start(signal);
+      if (failure) signal.throwIfAborted();
       outcome = 'loaded';
       return true;
     } catch (error) {
-      outcome = signal.aborted ? 'cancelled' : 'failed';
+      outcome = signal.aborted && !failure ? 'cancelled' : 'failed';
       // Neither extractor output nor sender metadata belongs in the journal.
-      if (!signal.aborted) {
-        const reason = playbackFailureReason(error);
-        this.log.warn(`Video playback failed${timing.failedPhase ? ` in ${timing.failedPhase}` : ''}${reason ? `: ${reason}` : ''}`);
+      if (outcome === 'failed') {
+        const phase = timing.failedPhase ?? (failure ? 'load' : null);
+        const reason = failure ? failure.reason : playbackFailureReason(error);
+        this.log.warn(`Video playback failed${phase ? ` in ${phase}` : ''}${reason ? `: ${reason}` : ''}`);
       }
       if (this.mpv === mpv) await this.release();
       else await this.pendingPreparation;
@@ -393,13 +400,13 @@ export class MpvPlayer extends Player {
   async doGetPosition() { return this.position; }
   async doGetDuration() { return this.duration; }
 
-  async onMpvEvent(event, source) {
+  async onMpvEvent(event, source, fail) {
     if (event.event === 'end-file') {
       if (event.reason === 'eof') {
         await this.notifyExternalStateChange(PlayerStatus.PAUSED);
         if (this.mpv !== source) return;
         if (!await this.playNext()) await this.stop();
-      } else if (event.reason === 'error') await this.failedPlayback();
+      } else if (event.reason === 'error') await fail(MPV_LOAD_FAILURE.ERROR);
       return;
     }
     if (event.event !== 'property-change' || event.data == null) return;
@@ -428,8 +435,8 @@ export class MpvPlayer extends Player {
     if (event.name === 'volume' || event.name === 'mute') await this.notifyExternalStateChange();
   }
 
-  async failedPlayback() {
-    this.log.warn('mpv playback ended unexpectedly');
+  async failedPlayback({ duringLoad = false } = {}) {
+    if (!duringLoad) this.log.warn('mpv playback ended unexpectedly');
     await this.stop();
   }
 

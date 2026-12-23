@@ -1,9 +1,13 @@
 import { CommandTimeoutError } from '../host/process-command.mjs';
 
 const PHASES = ['handoff', 'wake', 'mpv_start', 'resolve', 'load'];
+export const MPV_LOAD_FAILURE = Object.freeze({
+  ERROR: 'mpv could not load video',
+  DISCONNECT: 'mpv disconnected during load',
+});
 const SAFE_FAILURES = new Set([
-  'mpv IPC startup timeout', 'mpv failed to start', 'mpv could not load video',
-  'Video load timeout', 'mpv disconnected during load', 'mpv command timeout', 'mpv connect timeout',
+  'mpv IPC startup timeout', 'mpv failed to start', 'Video load timeout',
+  'mpv command timeout', 'mpv connect timeout', ...Object.values(MPV_LOAD_FAILURE),
 ]);
 
 export function playbackFailureReason(error) {

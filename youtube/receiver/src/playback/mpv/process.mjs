@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { config, playback, mpvArguments, watchUrl } from '../../config/receiver-config.mjs';
 import { MpvIpc } from './ipc.mjs';
+import { MPV_LOAD_FAILURE, playbackFailureReason } from '../load-timing.mjs';
 import { signalGroup } from '../../host/process-command.mjs';
 
 export class MpvProcess extends EventEmitter {
@@ -69,7 +70,8 @@ export class MpvProcess extends EventEmitter {
       await this.command(['loadfile', stream?.videoUrl || watchUrl(videoId), 'replace', options]);
       await loaded;
     } catch (error) {
-      await this.close();
+      // The synthetic disconnect from close must not mask the error that caused it.
+      await this.close({ reason: playbackFailureReason(error) });
       throw error;
     }
   }
@@ -85,9 +87,9 @@ export class MpvProcess extends EventEmitter {
       };
       const event = message => {
         if (message.event === 'file-loaded') finish();
-        else if (message.event === 'end-file' && message.reason === 'error') finish(new Error('mpv could not load video'));
+        else if (message.event === 'end-file' && message.reason === 'error') finish(new Error(MPV_LOAD_FAILURE.ERROR));
       };
-      const disconnect = () => finish(new Error('mpv disconnected during load'));
+      const disconnect = () => finish(new Error(MPV_LOAD_FAILURE.DISCONNECT));
       const cancel = () => finish(new Error('Playback cancelled'));
       const timer = setTimeout(() => finish(new Error('Video load timeout')), config.loadTimeoutMs);
       this.on('event', event);
@@ -97,12 +99,12 @@ export class MpvProcess extends EventEmitter {
     });
   }
 
-  close() {
+  close(failure) {
     this.closing = true;
-    return this.closePromise ||= this.closeProcess();
+    return this.closePromise ||= this.closeProcess(failure);
   }
 
-  async closeProcess() {
+  async closeProcess(failure) {
     if (this.child) {
       await Promise.race([
         this.ipc?.command(['quit']).catch(() => {}), delay(playback.mpvStopGraceMs),
@@ -117,7 +119,7 @@ export class MpvProcess extends EventEmitter {
       signalGroup(this.child.pid, 'SIGKILL');
       await this.exit;
     }
-    this.emit('disconnect');
+    this.emit('disconnect', failure);
     this.ipc?.close();
     if (this.directory) await rm(this.directory, { recursive: true, force: true });
   }
