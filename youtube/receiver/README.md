@@ -215,7 +215,8 @@ its resolver children. Starting another player later does not stop this one.
   detects sustained network loss, not a stalled library on a working network.
 - `POST /api/pairing`: requests a fresh phone pairing code. When the lounge is
   unavailable it returns HTTP 202 with `{requested: false}` and does not start
-  a pairing request.
+  a pairing request. While the receiver is shutting down, this and every other
+  state-changing route (`/api/cast`, `/api/queue`, `/api/control`) return 503.
 - `GET /api/status`: receiver/player state, video, position, duration, pairing
   status (including `pairing.available`, true only while the lounge is connected),
   `audioDelay` in seconds, `speed`, `volume` (`{level, muted}`) and
