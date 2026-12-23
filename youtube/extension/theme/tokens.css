@@ -2,6 +2,8 @@
   --van-tv-background: #fafbfc;
   --van-tv-text: #202936;
   --van-tv-muted: #687383;
+  /* History rows: light muted already contrasts with text; dark muted needs dimming. */
+  --van-tv-history-opacity: 1;
   --van-tv-border: #e3e7ed;
   --van-tv-control: #eef1f5;
   --van-tv-control-hover: #e3e9f1;
@@ -32,6 +34,7 @@
     --van-tv-background: #191e26;
     --van-tv-text: #edf1f7;
     --van-tv-muted: #a4b0c1;
+    --van-tv-history-opacity: .75;
     --van-tv-border: #303947;
     --van-tv-control: #252d39;
     --van-tv-control-hover: #333f50;

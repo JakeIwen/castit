@@ -93,7 +93,12 @@ export class QueueList {
     this.signature = signature;
     this.model = model;
     this.section.hidden = model.rows.length === 0;
-    this.list.replaceChildren(...model.rows.map(entry => this.createRow(entry)));
+    const nodes = model.rows.map(entry => this.createRow(entry));
+    if (model.rows.some(entry => entry.kind === queueRowKind.played)) nodes.unshift(this.createLabel('History'));
+    if (model.rows.length && !model.rows.some(entry => entry.kind === queueRowKind.upcoming)) {
+      nodes.push(this.createLabel('Nothing queued'));
+    }
+    this.list.replaceChildren(...nodes);
     this.sizeAnchorSpace();
     this.list.scrollTop = scrollTop;
     if (anchor) this.anchor();
@@ -108,7 +113,7 @@ export class QueueList {
   }
 
   anchorGeometry() {
-    const target = this.list.children[this.model.anchorIndex];
+    const target = [...this.list.children].filter(row => row.dataset.kind)[this.model.anchorIndex];
     if (!target) return null;
     const previous = target.previousElementSibling;
     const height = previous?.dataset.kind === queueRowKind.played ? previous.getBoundingClientRect().height : 0;
@@ -165,6 +170,14 @@ export class QueueList {
     for (const link of this.list.querySelectorAll('.queue-play')) {
       setAttribute(link, 'aria-disabled', busy);
     }
+  }
+
+  createLabel(text) {
+    const row = document.createElement('li');
+    row.setAttribute('role', 'presentation');
+    row.className = 'queue-label';
+    row.textContent = text;
+    return row;
   }
 
   createRow(entry) {

@@ -160,7 +160,9 @@ h2 { margin: 0; font-size: 12px; font-weight: 650; color: var(--van-tv-muted); }
   padding-block: 0; margin-block: 6px; }
 .queue-play:hover { text-decoration: underline; }
 .queue-play[aria-disabled="true"] { cursor: default; }
-.queue-played { color: var(--van-tv-muted); }
+.queue-label { padding: 6px; color: var(--van-tv-muted); font-size: 11px; }
+.queue-played { color: var(--van-tv-muted); opacity: var(--van-tv-history-opacity); }
+.queue-played:hover, .queue-played:focus-within { opacity: 1; }
 .queue-current { background: var(--van-tv-control); box-shadow: inset 3px 0 var(--van-tv-primary); padding-left: 6px; }
 .queue-current-title { font-weight: 600; }
 .queue-current-title small { display: block; color: var(--van-tv-muted); font-size: 10px; font-weight: 500; }
