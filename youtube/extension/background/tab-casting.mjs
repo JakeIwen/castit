@@ -47,7 +47,7 @@ export async function castTab(browserApi, receiver, tab) {
 }
 
 // Queued videos start from the beginning, and the tab keeps playing.
-export async function queueTab(browserApi, receiver, tab) {
+export async function queueTab(receiver, tab) {
   const video = parseYouTubeVideo(tab?.url);
   if (!video) throw new Error('Open a YouTube video to queue this tab');
   return receiver.queue(queue.add, { videoId: video.videoId, title: cleanVideoTitle(tab?.title, { page: true }) });

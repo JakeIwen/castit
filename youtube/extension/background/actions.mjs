@@ -27,7 +27,7 @@ export function createMessageHandler(browserApi, receiver, videoDetails) {
     [config.message.tabVideo]: async () => tabVideo(browserApi, await activeTab(browserApi)),
     [config.message.castTab]: async () => castTab(browserApi, receiver, await activeTab(browserApi)),
     [config.message.queue]: message => receiver.queue(message.action, controlFields(message)),
-    [config.message.queueTab]: async () => queueTab(browserApi, receiver, await activeTab(browserApi)),
+    [config.message.queueTab]: async () => queueTab(receiver, await activeTab(browserApi)),
     [config.message.saveTab]: async () => saveVideo(receiver, (await activeTab(browserApi))?.url),
     [config.message.videoDetails]: message => videoDetails.details(message.videoId),
   };
@@ -44,7 +44,7 @@ export function createMessageHandler(browserApi, receiver, videoDetails) {
   };
 }
 
-export async function showCastResult(browserApi, operation, success = 'Van TV — cast accepted') {
+async function showCastResult(browserApi, operation, success = 'Van TV — cast accepted') {
   const toolbar = browserApi.action ?? browserApi.browserAction;
   try {
     await operation();
@@ -103,7 +103,7 @@ export function installContextMenus(browserApi, receiver) {
     },
     [menu.page]: {
       cast: async (_info, tab) => castTab(browserApi, receiver, tab),
-      queue: async (_info, tab) => queued(await queueTab(browserApi, receiver, tab)),
+      queue: async (_info, tab) => queued(await queueTab(receiver, tab)),
     },
   };
   const onClick = (info, tab) => {

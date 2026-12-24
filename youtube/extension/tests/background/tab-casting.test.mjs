@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { castTab, queueTab, tabVideo } from '../../background/tab-casting.mjs';
+import { createMessageHandler } from '../../background/actions.mjs';
+import { castTab, tabVideo } from '../../background/tab-casting.mjs';
 import { videoId } from './receiver-fixture.mjs';
 
 const tab = { id: 4, url: `https://www.youtube.com/watch?v=${videoId}&t=15`,
@@ -46,7 +47,10 @@ test('a content script without a title for this video sends none, since the tab 
 
 test('queuing uses only the cleaned tab title and never asks for or pauses page playback', async () => {
   const f = fixture(null);
-  await queueTab(f.browser, f.receiver, tab);
+  f.browser.tabs.query = async () => [tab];
+  const handle = createMessageHandler(f.browser, f.receiver);
+  const result = await handle({ type: globalThis.VAN_TV_CONFIG.message.queueTab });
+  assert.equal(result.ok, true);
   assert.deepEqual(f.requests, [['queue', 'add', { videoId, title: 'Tab title' }]]);
   assert.deepEqual(f.messages, []);
 });
