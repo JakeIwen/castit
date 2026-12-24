@@ -253,8 +253,8 @@ its resolver children. Starting another player later does not stop this one.
   a known title. An optional non-negative
   `position` in seconds overrides the link's timestamp; otherwise links use their
   timestamp and bare ids start at zero. Returns 202 with `{videoId, position}`
-  while loading; poll status for the result. Invalid links return 400 with
-  `{"error":"Not a YouTube video link"}`; both or neither id/link also return 400.
+  while loading; poll status for the result. Invalid links or supplying both
+  or neither `videoId` and `url` return 400.
 - `POST /api/control`: JSON with `action`: `pause`, `resume`, `toggle`, `stop`,
   `next` or `previous`. Stop resets the phone's queue; the cast queue stays. Next plays the first cast-queue entry,
   then the phone's next video (or its autoplay pick); with neither it does nothing.
@@ -267,14 +267,12 @@ its resolver children. Starting another player later does not stop this one.
   poll status for the outcome. A new navigation can cancel an unfinished load.
   `seek` requires exactly one of absolute `position` (>= 0) or relative
   `offset`, in seconds, clamped to the video.
-- `GET /api/library`: `{available, freeBytes, channels, downloads}`; channels
-  contain saved videos newest first. `/api/status` also adds `source`
-  (`web`, `cache`, `saved`, null), current-video `download` (`{state, progress,
-  error}` or null), and `library: {available}`.
-- `POST /api/control` with `{"action":"download"}` saves the current video;
-  optional `id` selects another video. `{"action":"delete_saved","id":"…"}`
-  removes a saved file. Both return `{action, done}`; Download continues in the
-  background. See [the exact storage API](docs/video-store.md#http-contract).
+- `GET /api/library` lists saved videos by channel, newest first, plus downloads,
+  available space and mount status. See [the storage API](docs/video-store.md#http-contract)
+  for the response and `/api/status` fields `source`, `download` and `library`.
+- `POST /api/control` with `{"action":"download"}` saves the current video in the
+  background; optional `id` selects another. `{"action":"delete_saved","id":"…"}`
+  removes a saved file. Both return `{action, done}`.
 - `POST /api/control` with `{"action":"audio_delay","delay":-0.12}` sets the
   A/V offset. Use exactly one of absolute `delay` or relative `offset`, in finite
   seconds. Values clamp to −1…+1 second and round to 0.01 second; positive values
@@ -347,32 +345,31 @@ its resolver children. Starting another player later does not stop this one.
   and `move` return `done:false` for missing keys (and `remove` for a `current`
   id that is no longer loaded); played entries cannot be moved. `clear` empties
   the upcoming queue and played history, keeping only the loaded video's entry. Queued videos play before the
-  phone's own queue, at the end of each video or on Next. Both lists are saved
-  in `queue.json` in the private state directory and survive Stop, the last
-  sender's disconnect and restarts; restoring them never starts playback. Queue titles come from the sender or YouTube's
-  oEmbed endpoint. The status page shows recently played videos newest first.
+  phone's own queue, at the end of each video or on Next. Both lists survive
+  Stop, the last sender's disconnect and restarts in the private `queue.json`;
+  restoring them never starts playback. The status page lists played videos newest first.
 - The library ignores sender messages it doesn't implement. The receiver logs
   each one's name (never its payload) as `Unhandled sender message: <name>` in
   the journal, to show what a phone feature such as its speed menu sends. Each
   name is logged once per receiver run, so repeated keepalives (`noop`) don't
   fill the journal.
 
-Links must be a single HTTP(S) URL on `youtube.com`, `www.youtube.com`,
-`m.youtube.com` or `music.youtube.com` (`/watch?v=ID`, `/shorts/ID`, `/live/ID`,
-`/embed/ID`), or `youtu.be`/`www.youtu.be` (`/ID`). Credentials and explicit ports
-are rejected. Surrounding whitespace is trimmed; text containing a link is not
-accepted. Extra parameters such as `si`, `feature` and `list` are ignored.
+For cast and queue `add`, `url` may contain shared text. The receiver takes the
+first valid HTTP(S) video link (up to 2048 characters) on `youtube.com`,
+`www.youtube.com`, `m.youtube.com` or `music.youtube.com` (`/watch?v=ID`,
+`/shorts/ID`, `/live/ID`, `/embed/ID`), or `youtu.be`/`www.youtu.be` (`/ID`).
+Credentials and explicit ports are rejected; `si`, `feature` and `list` are ignored.
 Timestamps use `t`, then `start`, then `#t=`, in seconds (including decimals) or
-forms such as `1h2m3s`; invalid timestamps start at zero. `url` must be a string
-of at most 2048 characters; JSON bodies over 4096 bytes return 413. The status
-page's YouTube link box casts on Enter or **Cast**, or queues next with **Add to Queue**.
+forms such as `1h2m3s`; invalid timestamps start at zero. With no valid link,
+HTTP 400 reports `Not a YouTube video link:` and a preview of up to 60 characters.
+JSON bodies over 4096 bytes return 413. The status page's link box takes a single
+URL: Enter or **Cast** plays it, **Add to Queue** queues it next.
 
 For cast and queue `add`, a present `title` must be a string (otherwise 400,
 `{"error":"Title must be a string"}`). Control/format characters are stripped,
 whitespace collapses, ends are trimmed, and titles cap at 200 Unicode characters.
-An empty normalized title is treated as absent. Older senders need no changes.
-The cast response remains `{videoId, position}`; queue responses keep their
-existing `action`, `done` and (for `add`) `message` fields.
+An empty normalized title counts as absent. Queue replies include `action` and
+`done`, plus `message` for `add`.
 
 POSTs require `Content-Type: application/json` and an absent, `null`, extension
 or same-server Origin. Foreign Hosts and web origins are rejected; cross-origin
@@ -441,12 +438,7 @@ Tests use `../local.example.json`, temporary stores, local HTTP/IPC fixtures and
 fake playback processes; no real room command or media handoff runs. Video-store
 tests also mux tiny generated clips with real ffmpeg/ffprobe (`brew install ffmpeg`
 on macOS; `sudo apt-get install ffmpeg` on Debian).
-`src/config/local-config.mjs` validates installation settings; `src/index.mjs` wires the receiver;
-`src/playback/player.mjs` implements playback, with process/IPC in `src/playback/mpv/`,
-room preparation and VLC handoff in `src/host/`, and the cast queue in
-`src/queue/cast-queue.mjs`. Pairing (`src/pairing/`), private persistence
-(`src/storage/`), status (`src/http/`) and SponsorBlock (`src/playback/sponsor-block.mjs`)
-also have dedicated modules.
+See the [source and test map](../../AGENTS.md#where-things-live).
 
 `yt-cast-receiver` is pinned to 2.1.0. Security overrides pin `query-string`
 9.5.1 and `uuid` 11.1.1; re-test DIAL and cloud pairing when upgrading them.

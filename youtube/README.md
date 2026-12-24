@@ -18,13 +18,10 @@ HTTP API on port 8795 lets other senders cast and control playback directly.
 cp local.example.json local.json
 ```
 
-`receiver` holds the Pi's SSH target, trusted hostnames, LAN and optional Tailscale
-addresses, audio device and optional integrations (a command run before each cast session, a
-local video player to stop first); see the receiver README. `senders` holds the
-receiver URLs the extension, CLI and iOS Shortcut use, primary first, plus an
-optional Chromium public key (`chromiumPublicKey`). Only the Firefox build needs
-`firefoxExtensionId`.
-`local.json` is ignored by Git; the deploy script copies it to the Pi.
+- [`receiver`](receiver/README.md#requirements-and-configuration): SSH target, trusted hostnames, LAN and optional Tailscale addresses, audio device, optional player handoff before playback and room check after start/resume.
+- [`senders`](extension/README.md#configure-and-build): receiver URLs (primary first) for the extension, CLI and iOS Shortcuts, optional `chromiumPublicKey`, and `firefoxExtensionId` for Firefox only.
+
+Git ignores `local.json`; the deploy script copies it to the Pi.
 
 ## Build and deploy
 

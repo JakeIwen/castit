@@ -54,12 +54,9 @@ addresses. Review those before sharing any build. Set the release version in
 3. After each rebuild, click **Reload** on the extension card, then reload
    YouTube. Check **Errors** on the card or inspect its service worker if needed.
 
-The toolbar action opens the side panel; Brave owns the panel close control.
-At `brave://extensions/shortcuts` you can assign **Open the Van TV remote**;
-it opens the panel in the active window and does not toggle it. **Alt+Shift+V**
-casts the active YouTube tab if the shortcut is available.
-Brave's context menu casts now; use **Queue** in the remote to queue the active
-video since Chromium does not report Shift-click on this menu.
+The toolbar button and the optional **Open the Van TV remote** shortcut
+(`brave://extensions/shortcuts`) open the active window's side panel without
+toggling it. Brave owns the close control.
 
 The MV3 worker starts on demand. Receiver selection is re-probed on a cold
 start, and YouTube metadata is fetched again if its in-memory cache went away.
@@ -89,10 +86,10 @@ history by removing that file, regardless of the browser used to create it.
   means accepted, not that receiver playback has started; errors appear on hover.
 - In Brave, right-click a YouTube video link or watch-page background and
   select **Van TV: Cast Now**. A link's timestamp or the page's playhead is
-  preserved; page playback pauses after acceptance. **Queue** in the remote adds
-  the active video, and **Save** saves the open tab's video without interrupting
-  playback. The queue and played history persist across Stop and restarts;
-  they never start by themselves.
+  preserved; page playback pauses after acceptance. Chromium doesn't report
+  Shift-click here. Use the remote's bottom row to **Queue** or **Save** the
+  active tab's video without interrupting playback. The queue and played history
+  persist across Stop and restarts; restoring them never starts playback.
 - Cast and queue requests include a title when one is available, so updated receivers
   show it while the stream loads. Player/tab casts prefer the watch page's title,
   falling back to the tab title without YouTube's suffix or notification count;
@@ -109,9 +106,8 @@ history by removing that file, regardless of the browser used to create it.
   receivers get an explicit update message instead of invented diagnostics.
 - The sidebar's title opens the video on YouTube; under it, the channel's avatar,
   name, verified badge and subscriber count link to the channel.
-  The toolbar button opens the side panel. The queue uses the remaining height
-  and scrolls only when its entries do not fit. Routine polling updates changed
-  values without flashing the activity indicator or rebuilding unchanged rows.
+  The queue fills the remaining height and scrolls only when needed. Polling
+  updates changed values without flashing the indicator or rebuilding unchanged rows.
 - The sidebar shows state, title and a scrubber. Drag or use arrow keys
   to seek; click total time to toggle remaining time. Controls include previous/next,
   play/pause, ±20 seconds and stop. Previous walks backward through played videos,
@@ -148,10 +144,11 @@ history by removing that file, regardless of the browser used to create it.
   Older receivers without subtitle support leave CC disabled.
 - **Quality** selects Auto or a maximum resolution (1080p, 720p, 480p, 360p),
   with explicit choices limited to 30 fps. The receiver saves it and reloads the
-  current video at its position, keeping pause and other settings. Auto retains
-  the receiver's original format policy. Applying and failure states are shown;
-  use Retry after a failed reload. Options come from receiver capabilities, and older
-  receivers without quality support leave the selector disabled.
+  current video at its position, keeping pause and other settings. Auto follows
+  the [receiver's metered HD policy](../receiver/README.md#http-api-settings-and-queue).
+  The selector shows pending changes and failures; use Retry after a failed reload.
+  Options come from receiver capabilities. Older receivers without quality support
+  leave the selector disabled.
 - **Volume** steps by 5 and mutes; **Speed** steps by 0.25× and resets to 1×.
 - **A/V offset** nudges the receiver's saved offset by 50 ms or resets it.
   Use minus when voices come after lips move. Volume, speed and offset are saved
@@ -165,7 +162,6 @@ history by removing that file, regardless of the browser used to create it.
   video stops and the next queued video starts (playback stops when none is
   queued). **Jump to end** scrolls to the last queued video; **Clear** removes
   every played and upcoming video, leaving the current one playing.
-  The bottom row's **Queue** adds the active tab's video.
 - Each row's external-link button opens YouTube while keeping the sidebar. **⌘/Ctrl-click**
   or **middle-click** a played/upcoming title to open YouTube in a background tab
   without changing receiver playback.
@@ -175,15 +171,14 @@ history by removing that file, regardless of the browser used to create it.
 - During loading, updated receivers replace the seek/time area with **Finding the
   stream**, **Starting the player** or **Buffering**, plus elapsed seconds. The clock
   advances between polls. A progress bar uses the receiver's median recent load
-  time when available, stops short of completion at 95%, and pulses instead once
-  that estimate is exceeded or no estimate exists. This is an estimate, not a
-  countdown; the scrubber returns when loading ends. Older receivers without load
-  timing keep the normal disabled scrubber.
+  time when available, stops at 95%, and pulses when the estimate is exceeded
+  or unavailable. The scrubber returns when loading ends. Older receivers without
+  load timing keep the normal disabled scrubber.
 - The state pill shows **Loading…** during a load and **Working…** while awaiting
   other user actions; reduced-motion settings keep both indicators and the load
   bar static. Older receivers without played history still show the current
   video and their upcoming queue.
-- **Alt+Shift+V** (Option+Shift+V on Mac) casts the active YouTube tab.
+- **Alt+Shift+V** (Option+Shift+V on Mac) casts the active YouTube tab if available.
   Reassign it in `about:addons` → gear menu → **Manage Extension Shortcuts**,
   or at `brave://extensions/shortcuts`.
   Shortcut/menu failures put `!` on the toolbar; its tooltip gives the error.
@@ -213,31 +208,14 @@ network, not the public internet.
 
 ## Files and tests
 
-`build/generate-config.mjs` owns config validation and generation; root `config.js`
-owns extension-wide YouTube patterns, messages and controls. Each target’s
-`platforms/` subdirectory holds its manifest fragment and background entry point.
-The build overlays that entry point into `background/` so it can load the generated
-root `local-config.js` before `background/main.mjs`.
-`background/receiver-client.mjs` owns HTTP, `background/video-details.mjs` owns
-YouTube channel lookups, `background/tab-casting.mjs` handles playhead handoff and
-tab queuing, and `background/actions.mjs` handles messages, menus and shortcuts.
-`youtube/video-url.mjs` parses URLs for the background and popup contexts.
-`youtube/video-title.js` is the classic-script title cleaner shared by background
-modules and the content script; it loads before the player button in the manifest.
-`content/player-button.js` and `content/player-button.css` own the player button;
-`popup/popup.html`, `popup/popup.mjs` and `popup/popup.css` own the sidebar remote.
-`popup/queue-list.mjs` owns queue/history rendering, anchoring and drag interactions;
-`popup/state.mjs` owns pure view state, load-progress labels/estimates and reorder math.
-`popup/load-progress.mjs` and its CSS own the seek-area loading display and clock
-interpolation; `background/receiver-client.mjs` validates optional `status.loading`
-(`phase`, nonnegative `elapsed` seconds, positive `expected` seconds or `null`).
-`popup/quality-selector.mjs` and its CSS own the quality menu. Shared colors and sizes
-live in `theme/tokens.css`. `playback/diagnostics.mjs` validates receiver measurements;
-`popup/playback-messages.mjs` and its CSS own the collapsible messages and warnings.
-`popup/dom-state.mjs` avoids redundant text, attribute
-and property writes during polling. `tests/` mirrors these feature folders; the receiver
-fixture lives beside its background tests.
-`build.zsh` keeps the same feature folders in both browser builds.
+See the [source and test map](../../AGENTS.md#where-things-live). `config.js`
+defines YouTube patterns, messages and controls. `build.zsh` keeps the feature
+folders in both builds. The manifest loads the shared title
+cleaner `youtube/video-title.js` before the player button. For load progress,
+`background/receiver-client.mjs` validates optional `status.loading` (`phase`,
+nonnegative `elapsed` seconds, positive `expected` seconds or `null`);
+`popup/state.mjs` computes labels and estimates, and `popup/load-progress.mjs`
+interpolates the clock.
 
 ```sh
 node --test 'tests/**/*.test.mjs'
@@ -254,8 +232,7 @@ shortcuts, and verify the remote reports an unreachable receiver.
 ## Firefox (unmaintained, untested, best effort)
 
 Set `senders.firefoxExtensionId` in `../local.json` to a non-empty Gecko add-on ID.
-Keep the installed ID unchanged to update an existing add-on. If you already
-have a Gecko add-on ID in your config, put that same value in this field.
+Keep the same ID when updating an installed add-on.
 
 ```sh
 zsh build.zsh firefox
