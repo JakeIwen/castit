@@ -54,9 +54,9 @@ addresses. Review those before sharing any build. Set the release version in
 3. After each rebuild, click **Reload** on the extension card, then reload
    YouTube. Check **Errors** on the card or inspect its service worker if needed.
 
-The toolbar button and the optional **Open the Van TV remote** shortcut
-(`brave://extensions/shortcuts`) open the active window's side panel without
-toggling it. Brave owns the close control.
+The toolbar button toggles the side panel. Brave also provides a close control.
+The optional **Open the Van TV remote** shortcut (`brave://extensions/shortcuts`)
+opens the panel in the active window without toggling it.
 
 The MV3 worker starts on demand. Receiver selection is re-probed on a cold
 start, and YouTube metadata is fetched again if its in-memory cache went away.

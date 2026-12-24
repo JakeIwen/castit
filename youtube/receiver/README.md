@@ -267,9 +267,11 @@ its resolver children. Starting another player later does not stop this one.
   poll status for the outcome. A new navigation can cancel an unfinished load.
   `seek` requires exactly one of absolute `position` (>= 0) or relative
   `offset`, in seconds, clamped to the video.
-- `GET /api/library` lists saved videos by channel, newest first, plus downloads,
-  available space and mount status. See [the storage API](docs/video-store.md#http-contract)
-  for the response and `/api/status` fields `source`, `download` and `library`.
+- `GET /api/library`: `{available, freeBytes, channels, downloads}`; each channel's
+  saved videos are newest first. `/api/status` reports `source` (`web`, `cache`,
+  `saved` or null), current-video `download` (`{state, progress, error}` or null)
+  and `library: {available}`. See the [storage API](docs/video-store.md#http-contract)
+  in the source checkout for details.
 - `POST /api/control` with `{"action":"download"}` saves the current video in the
   background; optional `id` selects another. `{"action":"delete_saved","id":"…"}`
   removes a saved file. Both return `{action, done}`.
@@ -438,7 +440,12 @@ Tests use `../local.example.json`, temporary stores, local HTTP/IPC fixtures and
 fake playback processes; no real room command or media handoff runs. Video-store
 tests also mux tiny generated clips with real ffmpeg/ffprobe (`brew install ffmpeg`
 on macOS; `sudo apt-get install ffmpeg` on Debian).
-See the [source and test map](../../AGENTS.md#where-things-live).
+
+Under `src/`, `index.mjs` starts the receiver and `config/local-config.mjs`
+validates settings. `playback/` contains `player.mjs`, `mpv/` (process and IPC)
+and `sponsor-block.mjs`. `host/` prepares the room and handles VLC handoff;
+`queue/cast-queue.mjs` manages the cast queue. `pairing/`, `storage/` and
+`http/` handle pairing, private state and the status API respectively.
 
 `yt-cast-receiver` is pinned to 2.1.0. Security overrides pin `query-string`
 9.5.1 and `uuid` 11.1.1; re-test DIAL and cloud pairing when upgrading them.
