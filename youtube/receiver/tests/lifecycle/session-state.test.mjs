@@ -7,7 +7,6 @@ import { EventEmitter } from 'node:events';
 import { PrivateDataStore } from '../../src/storage/private-data-store.mjs';
 import { PairingCodes } from '../../src/pairing/pairing-codes.mjs';
 import { config } from '../../src/config/receiver-config.mjs';
-import { runCommand } from '../../src/host/process-command.mjs';
 import { quiet } from '../playback/player-fixture.mjs';
 
 test('Screen identity and settings survive reopening, remain private and reject corruption', async t => {
@@ -47,17 +46,4 @@ test('Pairing code expires, supports refresh and does not expose invalid server 
   service.emit('response', '<html>private upstream error</html>');
   assert.equal(pairing.snapshot().code, null);
   assert.equal(pairing.snapshot().error, 'Pairing code unavailable; retrying');
-});
-
-
-
-test('Detached process commands terminate on timeout and cancellation', async () => {
-  const command = [process.execPath, '-e', 'setInterval(() => {}, 1000)'];
-  const start = Date.now();
-  await assert.rejects(runCommand(command, { timeoutMs: 50 }), /timeout/);
-  assert.ok(Date.now() - start < 2000);
-  const abort = new AbortController();
-  const pending = runCommand(command, { signal: abort.signal });
-  abort.abort();
-  await assert.rejects(pending, /cancellation/);
 });

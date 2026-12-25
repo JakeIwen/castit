@@ -71,3 +71,14 @@ test('Cancellation kills TERM-resistant descendants after their parent exits', a
   }
   assert.fail('descendant survived cancellation');
 });
+
+test('Status-only commands terminate on timeout and cancellation', async () => {
+  const command = [process.execPath, '-e', 'setInterval(() => {}, 1000)'];
+  const start = Date.now();
+  await assert.rejects(runCommand(command, { timeoutMs: 50 }), /timeout/);
+  assert.ok(Date.now() - start < 2000);
+  const abort = new AbortController();
+  const pending = runCommand(command, { signal: abort.signal });
+  abort.abort();
+  await assert.rejects(pending, /cancellation/);
+});
