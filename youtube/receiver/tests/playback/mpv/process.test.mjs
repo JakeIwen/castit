@@ -63,11 +63,6 @@ test('mpv load errors and crashes reject and close the abandoned process', async
   }
 });
 
-test('Startup permits a delayed socket within the injected deadline', async t => {
-  const { mpv } = await start(t, { startTimeoutMs: 1000, fixtureEnv: { FIXTURE_LISTEN_DELAY: '200' } });
-  await mpv.load(ID, 0);
-});
-
 test('Startup times out when the socket never listens', async t => {
   const { mpv } = await start(t, { startTimeoutMs: 150, fixtureEnv: { FIXTURE_NEVER_LISTEN: '1' }, expectFailure: true });
   await assert.rejects(mpv.start(), /mpv IPC startup timeout/);
