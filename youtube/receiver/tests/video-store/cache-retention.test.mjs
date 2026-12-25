@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { access, readFile, mkdir, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fixture, range, ID, SECOND_ID, options, finishedDownload } from './store-fixture.mjs';
 import { STORE_LIMITS } from '../../src/video-store/contracts.mjs';
@@ -60,5 +60,4 @@ test('Corrupt maps and truncation never advertise a complete local video', async
   await writeFile(join(path, 'entry.json'), JSON.stringify(metadata));
   await writeFile(join(path, '137.bin'), 'truncated');
   assert.equal(await restarted.local(ID), null);
-  await mkdir(join(path, 'unused'), { recursive: true });
 });
