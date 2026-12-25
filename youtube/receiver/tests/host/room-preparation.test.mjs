@@ -132,3 +132,13 @@ test('A null room command never schedules checks but still wakes each video', as
   assert.deepEqual(commands, [config.wakeCommand, config.wakeCommand]);
   room.endSession();
 });
+
+test('A failed screen wake does not block the video, while an aborted start still rejects', async () => {
+  const failing = new RoomPreparation({ roomCommand, log: { warn() {} },
+    run: async () => { throw new Error('offline'); } });
+  await failing.beforeVideo();
+  const room = new RoomPreparation({ roomCommand: null, run: async () => {} });
+  const abort = new AbortController();
+  abort.abort();
+  await assert.rejects(room.beforeVideo(abort.signal), { name: 'AbortError' });
+});

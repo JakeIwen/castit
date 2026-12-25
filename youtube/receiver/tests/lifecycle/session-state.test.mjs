@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PrivateDataStore } from '../../src/storage/private-data-store.mjs';
 import { PairingCodes } from '../../src/pairing/pairing-codes.mjs';
-import { RoomPreparation } from '../../src/host/room-preparation.mjs';
 import { config } from '../../src/config/receiver-config.mjs';
 import { runCommand } from '../../src/host/process-command.mjs';
 import { quiet } from '../playback/player-fixture.mjs';
@@ -50,35 +49,7 @@ test('Pairing code expires, supports refresh and does not expose invalid server 
   assert.equal(pairing.snapshot().error, 'Pairing code unavailable; retrying');
 });
 
-test('Room wakes every video without running the post-playback check and tolerates wake failure', async () => {
-  const commands = [];
-  const roomCommand = ['/usr/bin/true'];
-  const room = new RoomPreparation({ roomCommand, log: quiet, run: async command => {
-    commands.push(command);
-  } });
-  await room.beforeVideo();
-  await room.beforeVideo();
-  room.endSession();
-  await room.beforeVideo();
-  assert.deepEqual(commands, [config.wakeCommand, config.wakeCommand, config.wakeCommand]);
-  const failing = new RoomPreparation({ roomCommand, log: quiet,
-    run: async () => { throw new Error('offline'); } });
-  await failing.beforeVideo();
-});
 
-test('Null room preparation only wakes the screen and still respects cancellation', async () => {
-  assert.equal(config.roomCommand, null);
-  const commands = [];
-  const room = new RoomPreparation({ run: async command => { commands.push(command); } });
-  await room.beforeVideo();
-  await room.beforeVideo();
-  room.endSession();
-  await room.beforeVideo();
-  assert.deepEqual(commands, [config.wakeCommand, config.wakeCommand, config.wakeCommand]);
-  const abort = new AbortController();
-  abort.abort();
-  await assert.rejects(room.beforeVideo(abort.signal), { name: 'AbortError' });
-});
 
 test('Detached process commands terminate on timeout and cancellation', async () => {
   const command = [process.execPath, '-e', 'setInterval(() => {}, 1000)'];
